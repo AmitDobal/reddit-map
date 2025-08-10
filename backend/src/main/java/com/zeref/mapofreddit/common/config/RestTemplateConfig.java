@@ -20,6 +20,9 @@ public class RestTemplateConfig {
 
         RestTemplate restTemplate = new RestTemplate(factory);
 
+        // Configure to follow redirects automatically
+        restTemplate.setRequestFactory(factory);
+
         // Add error handling and logging interceptors if needed
         // restTemplate.setInterceptors(Arrays.asList(new LoggingInterceptor()));
 

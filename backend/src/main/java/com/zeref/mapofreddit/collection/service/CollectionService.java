@@ -34,7 +34,7 @@ public class CollectionService {
     public CollectionResponseDto collectRedditSubreddits() {
         log.info("Starting Reddit subreddits collection");
 
-        DataCollectionStrategy strategy = getStrategy("PUSHSHIFT_API");
+        DataCollectionStrategy strategy = getStrategy("REDDIT_API");
         if (!strategy.isAvailable()) {
             throw new RateLimitExceededException("Reddit API", 60, 60);
         }

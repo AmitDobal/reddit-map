@@ -22,7 +22,7 @@ public class PushshiftApiStrategy implements DataCollectionStrategy {
 
     private static final String STRATEGY_NAME = "PUSHSHIFT_API";
     private static final int REQUESTS_PER_MINUTE = 1000;
-    private static final String PUSHSHIFT_API_BASE_URL = "https://api.pushshift.io/reddit";
+    private static final String PUSHSHIFT_API_BASE_URL = "http://api.pushshift.io/reddit";
 
     private int remainingRequests = REQUESTS_PER_MINUTE;
     private long lastResetTime = System.currentTimeMillis();
@@ -118,11 +118,28 @@ public class PushshiftApiStrategy implements DataCollectionStrategy {
 
         HttpHeaders headers = new HttpHeaders();
         headers.set("User-Agent", "MapOfReddit/1.0");
+        headers.set("Accept", "application/json");
         HttpEntity<String> entity = new HttpEntity<>(headers);
 
-        ResponseEntity<Map> response = restTemplate.exchange(url, HttpMethod.GET, entity, Map.class);
+        try {
+            ResponseEntity<Map> response = restTemplate.exchange(url, HttpMethod.GET, entity, Map.class);
+            log.info("Pushshift API response status: {}", response.getStatusCode());
 
+            if (response.getStatusCode().is2xxSuccessful()) {
+                return processPushshiftResponse(response);
+            } else {
+                log.warn("Pushshift API returned non-success status: {}", response.getStatusCode());
+                return createEmptyResponse();
+            }
+        } catch (Exception e) {
+            log.error("Error calling Pushshift API for comments: {}", e.getMessage(), e);
+            return createEmptyResponse();
+        }
+    }
+
+    private Map<String, Object> processPushshiftResponse(ResponseEntity<Map> response) {
         Map<String, Object> result = new HashMap<>();
+
         if (response.getBody() != null) {
             List<Map<String, Object>> data = (List<Map<String, Object>>) response.getBody().get("data");
             if (data != null) {
@@ -132,8 +149,18 @@ public class PushshiftApiStrategy implements DataCollectionStrategy {
                 result.put("count", 0);
                 result.put("users", 0);
             }
+        } else {
+            result.put("count", 0);
+            result.put("users", 0);
         }
 
+        return result;
+    }
+
+    private Map<String, Object> createEmptyResponse() {
+        Map<String, Object> result = new HashMap<>();
+        result.put("count", 0);
+        result.put("users", 0);
         return result;
     }
 
@@ -160,23 +187,23 @@ public class PushshiftApiStrategy implements DataCollectionStrategy {
 
         HttpHeaders headers = new HttpHeaders();
         headers.set("User-Agent", "MapOfReddit/1.0");
+        headers.set("Accept", "application/json");
         HttpEntity<String> entity = new HttpEntity<>(headers);
 
-        ResponseEntity<Map> response = restTemplate.exchange(url, HttpMethod.GET, entity, Map.class);
+        try {
+            ResponseEntity<Map> response = restTemplate.exchange(url, HttpMethod.GET, entity, Map.class);
+            log.info("Pushshift API response status: {}", response.getStatusCode());
 
-        Map<String, Object> result = new HashMap<>();
-        if (response.getBody() != null) {
-            List<Map<String, Object>> data = (List<Map<String, Object>>) response.getBody().get("data");
-            if (data != null) {
-                result.put("count", data.size());
-                result.put("users", calculateUniqueUsersFromHistoricalData(data));
+            if (response.getStatusCode().is2xxSuccessful()) {
+                return processPushshiftResponse(response);
             } else {
-                result.put("count", 0);
-                result.put("users", 0);
+                log.warn("Pushshift API returned non-success status: {}", response.getStatusCode());
+                return createEmptyResponse();
             }
+        } catch (Exception e) {
+            log.error("Error calling Pushshift API for posts: {}", e.getMessage(), e);
+            return createEmptyResponse();
         }
-
-        return result;
     }
 
     private Map<String, Object> collectHistoricalSubredditInfo(String subreddit, CollectionRequestDto request) {
@@ -189,26 +216,41 @@ public class PushshiftApiStrategy implements DataCollectionStrategy {
         urlBuilder.append("&size=1"); // Just get one post to check if subreddit exists
 
         String url = urlBuilder.toString();
+        log.info("Pushshift API URL: {}", url);
 
         HttpHeaders headers = new HttpHeaders();
         headers.set("User-Agent", "MapOfReddit/1.0");
+        headers.set("Accept", "application/json");
         HttpEntity<String> entity = new HttpEntity<>(headers);
 
-        ResponseEntity<Map> response = restTemplate.exchange(url, HttpMethod.GET, entity, Map.class);
+        try {
+            ResponseEntity<Map> response = restTemplate.exchange(url, HttpMethod.GET, entity, Map.class);
+            log.info("Pushshift API response status: {}", response.getStatusCode());
 
-        Map<String, Object> result = new HashMap<>();
-        if (response.getBody() != null) {
-            List<Map<String, Object>> data = (List<Map<String, Object>>) response.getBody().get("data");
-            if (data != null && !data.isEmpty()) {
-                result.put("count", 1); // Subreddit exists
-                result.put("users", estimateSubredditUsers(data));
+            if (response.getStatusCode().is2xxSuccessful()) {
+                Map<String, Object> result = new HashMap<>();
+                if (response.getBody() != null) {
+                    List<Map<String, Object>> data = (List<Map<String, Object>>) response.getBody().get("data");
+                    if (data != null && !data.isEmpty()) {
+                        result.put("count", 1); // Subreddit exists
+                        result.put("users", estimateSubredditUsers(data));
+                    } else {
+                        result.put("count", 0);
+                        result.put("users", 0);
+                    }
+                } else {
+                    result.put("count", 0);
+                    result.put("users", 0);
+                }
+                return result;
             } else {
-                result.put("count", 0);
-                result.put("users", 0);
+                log.warn("Pushshift API returned non-success status: {}", response.getStatusCode());
+                return createEmptyResponse();
             }
+        } catch (Exception e) {
+            log.error("Error calling Pushshift API for subreddit info: {}", e.getMessage(), e);
+            return createEmptyResponse();
         }
-
-        return result;
     }
 
     private int calculateUniqueUsersFromHistoricalData(List<Map<String, Object>> data) {

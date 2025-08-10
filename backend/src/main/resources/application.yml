@@ -31,10 +31,10 @@ server:
 # Reddit API Configuration
 reddit:
   client:
-    id: your_reddit_client_id
-    secret: your_reddit_client_secret
+    id: LYZs-GUHIJ6q22CqUCWJFA
+    secret: _1KwotyTAShduiy6e3UpEig-pBgpZQ
   user:
-    agent: MapOfReddit/1.0
+    agent: ArrivalLonely9232
 
 # Collection Configuration
 collection:
