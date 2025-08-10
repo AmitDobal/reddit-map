@@ -3,14 +3,16 @@
 import { useState, useEffect } from "react";
 import { SearchBar } from "@/components/SearchBar";
 import { RedditMap } from "@/components/RedditMap";
+import { ClusterView } from "@/components/ClusterView";
 import { SubredditDetails } from "@/components/SubredditDetails";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Globe, Network, TrendingUp } from "lucide-react";
+import { Globe, Network, TrendingUp, Grid3X3, GitBranch } from "lucide-react";
 import { MapData, SubredditNode, Subreddit } from "@/lib/api";
 import { mapService } from "@/lib/services/MapService";
 import { searchService } from "@/lib/services/SearchService";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { ApiTest } from "@/components/ApiTest";
 
 export default function HomePage() {
   const [mapData, setMapData] = useState<MapData | null>(null);
@@ -20,6 +22,7 @@ export default function HomePage() {
     null
   );
   const [viewMode, setViewMode] = useState<"full" | "focused">("full");
+  const [displayMode, setDisplayMode] = useState<"map" | "clusters">("map");
 
   // Load initial full map data
   useEffect(() => {
@@ -27,15 +30,33 @@ export default function HomePage() {
   }, []);
 
   const loadFullMapData = async () => {
+    console.log("🔄 Starting to load full map data...");
     setLoading(true);
     try {
+      console.log("📡 Calling mapService.getFullMapData()...");
       const data = await mapService.getFullMapData();
+      console.log("✅ Received map data:", data);
+      console.log(
+        "🎨 Clusters:",
+        data.clusters.map((c) => ({
+          id: c.id,
+          name: c.name,
+          color: c.color,
+          size: c.size,
+          subreddits: c.subreddits.length,
+        }))
+      );
       setMapData(data);
       setViewMode("full");
       setSelectedNode(null);
       setSelectedSubreddit(null);
     } catch (error) {
-      console.error("Failed to load full map data:", error);
+      console.error("❌ Failed to load full map data:", error);
+      console.error("Error details:", {
+        message: error.message,
+        stack: error.stack,
+        response: error.response?.data,
+      });
     } finally {
       setLoading(false);
     }
@@ -115,12 +136,28 @@ export default function HomePage() {
                   placeholder="Search subreddits..."
                 />
 
-                {viewMode === "focused" && (
-                  <Button variant="outline" onClick={handleBackToFullMap}>
-                    <Network className="h-4 w-4 mr-2" />
-                    Full Map
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant={displayMode === "map" ? "default" : "outline"}
+                    size="sm"
+                    onClick={() => setDisplayMode("map")}>
+                    <GitBranch className="h-4 w-4 mr-2" />
+                    Network
                   </Button>
-                )}
+                  <Button
+                    variant={displayMode === "clusters" ? "default" : "outline"}
+                    size="sm"
+                    onClick={() => setDisplayMode("clusters")}>
+                    <Grid3X3 className="h-4 w-4 mr-2" />
+                    Clusters
+                  </Button>
+                  {viewMode === "focused" && (
+                    <Button variant="outline" onClick={handleBackToFullMap}>
+                      <Network className="h-4 w-4 mr-2" />
+                      Full Map
+                    </Button>
+                  )}
+                </div>
               </div>
             </div>
           </div>
@@ -129,20 +166,24 @@ export default function HomePage() {
         {/* Main Content */}
         <main className="container mx-auto px-4 py-6">
           <div className="flex gap-6">
-            {/* Map Section */}
+            {/* Main Content Section */}
             <div className="flex-1">
               <div className="mb-4">
                 <div className="flex items-center justify-between">
                   <div>
                     <h2 className="text-xl font-semibold">
-                      {viewMode === "full"
-                        ? "Reddit Community Network"
-                        : `Network around r/${selectedSubreddit}`}
+                      {displayMode === "map"
+                        ? viewMode === "full"
+                          ? "Reddit Community Network"
+                          : `Network around r/${selectedSubreddit}`
+                        : "Subreddit Clusters"}
                     </h2>
                     <p className="text-sm text-muted-foreground">
-                      {viewMode === "full"
-                        ? "Interactive visualization of subreddit relationships"
-                        : "Similar subreddits and connections"}
+                      {displayMode === "map"
+                        ? viewMode === "full"
+                          ? "Interactive visualization of subreddit relationships"
+                          : "Similar subreddits and connections"
+                        : "Browse subreddits organized by thematic clusters"}
                     </p>
                   </div>
 
@@ -152,10 +193,12 @@ export default function HomePage() {
                         <div className="w-2 h-2 bg-primary rounded-full"></div>
                         <span>{mapData.nodes.length} subreddits</span>
                       </div>
-                      <div className="flex items-center gap-1">
-                        <div className="w-2 h-2 bg-muted-foreground rounded-full"></div>
-                        <span>{mapData.edges.length} connections</span>
-                      </div>
+                      {displayMode === "map" && (
+                        <div className="flex items-center gap-1">
+                          <div className="w-2 h-2 bg-muted-foreground rounded-full"></div>
+                          <span>{mapData.edges.length} connections</span>
+                        </div>
+                      )}
                       <div className="flex items-center gap-1">
                         <div className="w-2 h-2 bg-secondary rounded-full"></div>
                         <span>{mapData.clusters.length} clusters</span>
@@ -165,12 +208,20 @@ export default function HomePage() {
                 </div>
               </div>
 
-              <RedditMap
-                data={mapData}
-                loading={loading}
-                onNodeClick={handleNodeClick}
-                selectedNode={selectedNode}
-              />
+              {displayMode === "map" ? (
+                <RedditMap
+                  data={mapData}
+                  loading={loading}
+                  onNodeClick={handleNodeClick}
+                  selectedNode={selectedNode}
+                />
+              ) : (
+                <ClusterView
+                  data={mapData}
+                  onSubredditSelect={handleSubredditSelectFromDetails}
+                  selectedSubreddit={selectedSubreddit}
+                />
+              )}
             </div>
 
             {/* Sidebar */}

@@ -24,6 +24,10 @@ class MapService {
   }
 
   async getFullMapData(forceRefresh = false): Promise<MapData> {
+    console.log(
+      "🔍 MapService.getFullMapData called with forceRefresh:",
+      forceRefresh
+    );
     const cacheKey = this.getCacheKey("fullMap", {});
 
     if (!forceRefresh && this.isCacheValid(cacheKey)) {
@@ -35,12 +39,19 @@ class MapService {
     }
 
     try {
-      console.log("🌐 Fetching full map data from API");
+      console.log("🌐 Fetching full map data from API...");
       const data = await apiClient.getFullMapData();
+      console.log("📊 Received data from API:", data);
       this.setCache(cacheKey, data);
       return data;
     } catch (error) {
-      console.error("Failed to fetch full map data:", error);
+      console.error("❌ Failed to fetch full map data:", error);
+      if (error instanceof Error) {
+        console.error("Error details:", {
+          message: error.message,
+          stack: error.stack,
+        });
+      }
       throw error;
     }
   }
