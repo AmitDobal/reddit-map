@@ -17,8 +17,15 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.Collectors;
+
+import com.zeref.mapofreddit.collection.dto.CollectionRequestDto;
+import com.zeref.mapofreddit.collection.dto.CollectionResponseDto;
+import com.zeref.mapofreddit.collection.service.CollectionService;
 
 @Slf4j
 @Service
@@ -28,6 +35,7 @@ public class SubredditService {
 
     private final SubredditRepository subredditRepository;
     private final SubredditMapper subredditMapper;
+    private final CollectionService collectionService;
 
     public SubredditDto getSubredditByName(String name) {
         SubredditEntity subreddit = subredditRepository.findByName(name)
@@ -59,6 +67,88 @@ public class SubredditService {
         detailsDto.setCluster(cluster);
 
         return detailsDto;
+    }
+
+    /**
+     * Get subreddit details with hybrid data collection strategy
+     * First checks database, then triggers real-time collection if needed
+     */
+    public SubredditDetailsDto getSubredditDetailsWithCollection(String name) {
+        log.info("Getting subreddit details with collection strategy: {}", name);
+
+        // First, try to get from database
+        Optional<SubredditEntity> subredditOpt = subredditRepository.findByName(name);
+
+        SubredditEntity subreddit;
+        if (subredditOpt.isEmpty()) {
+            log.info("Subreddit not found in database, triggering real-time collection: {}", name);
+
+            // Trigger real-time collection
+            try {
+                CollectionRequestDto request = new CollectionRequestDto();
+                request.setLimit(100);
+                request.setDataType("comments");
+
+                CollectionResponseDto response = collectionService.collectOnDemand(name, request);
+
+                if ("completed".equals(response.getStatus())) {
+                    // TODO: Process collected data and save to database
+                    log.info("Real-time collection completed for: {}", name);
+
+                    // For now, create a placeholder subreddit
+                    subreddit = createPlaceholderSubreddit(name);
+                } else {
+                    log.warn("Real-time collection failed for: {}", name);
+                    throw new ResourceNotFoundException("Subreddit", "name", name);
+                }
+            } catch (Exception e) {
+                log.error("Error during real-time collection for: {}", name, e);
+                throw new ResourceNotFoundException("Subreddit", "name", name);
+            }
+        } else {
+            subreddit = subredditOpt.get();
+        }
+
+        return mapToSubredditDetailsDto(subreddit);
+    }
+
+    /**
+     * Search subreddits with hybrid strategy
+     * Returns cached results for popular subreddits, triggers collection for new
+     * ones
+     */
+    public List<SubredditDto> searchSubredditsWithCollection(String query) {
+        log.info("Searching subreddits with collection strategy: {}", query);
+
+        // First, search in database
+        List<SubredditEntity> existingResults = subredditRepository.searchByNameOrDescription(query);
+
+        if (existingResults.isEmpty()) {
+            log.info("No results found in database, triggering collection for: {}", query);
+
+            // Try to collect data for the search term
+            try {
+                CollectionRequestDto request = new CollectionRequestDto();
+                request.setLimit(50);
+                request.setDataType("subreddits");
+
+                CollectionResponseDto response = collectionService.collectOnDemand(query, request);
+
+                if ("completed".equals(response.getStatus())) {
+                    // TODO: Process collected data and save to database
+                    log.info("Collection completed for search term: {}", query);
+
+                    // For now, return empty list
+                    return new ArrayList<>();
+                }
+            } catch (Exception e) {
+                log.error("Error during search collection for: {}", query, e);
+            }
+        }
+
+        return existingResults.stream()
+                .map(subredditMapper::toDto)
+                .collect(Collectors.toList());
     }
 
     public List<RelatedSubredditDto> getRelatedSubreddits(String name, Integer limit, Float minSimilarity) {
@@ -127,5 +217,49 @@ public class SubredditService {
                 .orElseThrow(() -> new ResourceNotFoundException("Subreddit", "name", name));
         subreddit.setIsActive(false);
         subredditRepository.save(subreddit);
+    }
+
+    /**
+     * Create a placeholder subreddit entity for real-time collected data
+     */
+    private SubredditEntity createPlaceholderSubreddit(String name) {
+        SubredditEntity subreddit = new SubredditEntity();
+        subreddit.setName(name);
+        subreddit.setDisplayName(name);
+        subreddit.setDescription("Data collected in real-time");
+        subreddit.setSubscribers(0);
+        subreddit.setActiveUsers(0);
+        subreddit.setCreatedUtc(LocalDateTime.now());
+        subreddit.setLastUpdated(LocalDateTime.now());
+        subreddit.setIsActive(true);
+
+        // TODO: Save to database
+        return subreddit;
+    }
+
+    /**
+     * Map subreddit entity to details DTO
+     */
+    private SubredditDetailsDto mapToSubredditDetailsDto(SubredditEntity subreddit) {
+        SubredditDetailsDto detailsDto = new SubredditDetailsDto();
+        detailsDto.setSubreddit(subredditMapper.toDto(subreddit));
+
+        // TODO: Add stats and cluster data from respective services
+        // For now, creating placeholder data
+        SubredditStatsDto stats = new SubredditStatsDto();
+        stats.setTotalPosts(0);
+        stats.setTotalComments(0);
+        stats.setUniqueUsers(0);
+        stats.setAvgScore(0.0f);
+        stats.setGrowthRate(0.0f);
+        detailsDto.setStats(stats);
+
+        ClusterDto cluster = new ClusterDto();
+        cluster.setId(1);
+        cluster.setName("Default Cluster");
+        cluster.setConfidence(0.95f);
+        detailsDto.setCluster(cluster);
+
+        return detailsDto;
     }
 }
