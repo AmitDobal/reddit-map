@@ -117,18 +117,39 @@ public class RedditApiStrategy implements DataCollectionStrategy {
         HttpHeaders headers = createAuthHeaders();
         HttpEntity<String> entity = new HttpEntity<>(headers);
 
-        ResponseEntity<Map> response = restTemplate.exchange(url, HttpMethod.GET, entity, Map.class);
+        try {
+            ResponseEntity<Map> response = restTemplate.exchange(url, HttpMethod.GET, entity, Map.class);
+            log.info("Reddit API response status: {}", response.getStatusCode());
 
-        Map<String, Object> result = new HashMap<>();
-        if (response.getBody() != null) {
-            Map<String, Object> data = (Map<String, Object>) response.getBody().get("data");
-            if (data != null) {
-                result.put("count", data.get("dist") != null ? data.get("dist") : 0);
-                result.put("users", calculateUniqueUsers(data));
+            Map<String, Object> result = new HashMap<>();
+            if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
+                Map<String, Object> data = (Map<String, Object>) response.getBody().get("data");
+                if (data != null) {
+                    Object dist = data.get("dist");
+                    int count = dist != null ? (Integer) dist : 0;
+                    int uniqueUsers = calculateUniqueUsers(data);
+                    result.put("count", count);
+                    result.put("users", uniqueUsers);
+                    log.info("Collected {} comments with {} unique users from subreddit {}",
+                            count, uniqueUsers, subreddit);
+                } else {
+                    result.put("count", 0);
+                    result.put("users", 0);
+                }
+            } else {
+                log.warn("Reddit API returned non-success status: {}", response.getStatusCode());
+                result.put("count", 0);
+                result.put("users", 0);
             }
-        }
 
-        return result;
+            return result;
+        } catch (Exception e) {
+            log.error("Error calling Reddit API for comments: {}", e.getMessage(), e);
+            Map<String, Object> result = new HashMap<>();
+            result.put("count", 0);
+            result.put("users", 0);
+            return result;
+        }
     }
 
     private Map<String, Object> collectPosts(String subreddit, int limit) {
@@ -139,40 +160,79 @@ public class RedditApiStrategy implements DataCollectionStrategy {
         HttpHeaders headers = createAuthHeaders();
         HttpEntity<String> entity = new HttpEntity<>(headers);
 
-        ResponseEntity<Map> response = restTemplate.exchange(url, HttpMethod.GET, entity, Map.class);
+        try {
+            ResponseEntity<Map> response = restTemplate.exchange(url, HttpMethod.GET, entity, Map.class);
+            log.info("Reddit API response status: {}", response.getStatusCode());
 
-        Map<String, Object> result = new HashMap<>();
-        if (response.getBody() != null) {
-            Map<String, Object> data = (Map<String, Object>) response.getBody().get("data");
-            if (data != null) {
-                result.put("count", data.get("dist") != null ? data.get("dist") : 0);
-                result.put("users", calculateUniqueUsers(data));
+            Map<String, Object> result = new HashMap<>();
+            if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
+                Map<String, Object> data = (Map<String, Object>) response.getBody().get("data");
+                if (data != null) {
+                    Object dist = data.get("dist");
+                    int count = dist != null ? (Integer) dist : 0;
+                    int uniqueUsers = calculateUniqueUsers(data);
+                    result.put("count", count);
+                    result.put("users", uniqueUsers);
+                    log.info("Collected {} posts with {} unique users from subreddit {}",
+                            count, uniqueUsers, subreddit);
+                } else {
+                    result.put("count", 0);
+                    result.put("users", 0);
+                }
+            } else {
+                log.warn("Reddit API returned non-success status: {}", response.getStatusCode());
+                result.put("count", 0);
+                result.put("users", 0);
             }
-        }
 
-        return result;
+            return result;
+        } catch (Exception e) {
+            log.error("Error calling Reddit API for posts: {}", e.getMessage(), e);
+            Map<String, Object> result = new HashMap<>();
+            result.put("count", 0);
+            result.put("users", 0);
+            return result;
+        }
     }
 
     private Map<String, Object> collectSubredditInfo(String subreddit) {
         log.info("Collecting subreddit info for: {}", subreddit);
 
-        String url = REDDIT_API_BASE_URL + "/r/" + subreddit + "/about.json";
+        String url = REDDIT_API_BASE_URL + "/r/" + subreddit + "/about";
 
         HttpHeaders headers = createAuthHeaders();
         HttpEntity<String> entity = new HttpEntity<>(headers);
 
-        ResponseEntity<Map> response = restTemplate.exchange(url, HttpMethod.GET, entity, Map.class);
+        try {
+            ResponseEntity<Map> response = restTemplate.exchange(url, HttpMethod.GET, entity, Map.class);
+            log.info("Reddit API response status: {}", response.getStatusCode());
 
-        Map<String, Object> result = new HashMap<>();
-        if (response.getBody() != null) {
-            Map<String, Object> data = (Map<String, Object>) response.getBody().get("data");
-            if (data != null) {
-                result.put("count", 1); // One subreddit
-                result.put("users", data.get("subscribers") != null ? data.get("subscribers") : 0);
+            Map<String, Object> result = new HashMap<>();
+            if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
+                Map<String, Object> data = (Map<String, Object>) response.getBody().get("data");
+                if (data != null) {
+                    result.put("count", 1); // One subreddit
+                    Object subscribers = data.get("subscribers");
+                    result.put("users", subscribers != null ? subscribers : 0);
+                    log.info("Subreddit {} has {} subscribers", subreddit, subscribers);
+                } else {
+                    result.put("count", 0);
+                    result.put("users", 0);
+                }
+            } else {
+                log.warn("Reddit API returned non-success status: {}", response.getStatusCode());
+                result.put("count", 0);
+                result.put("users", 0);
             }
-        }
 
-        return result;
+            return result;
+        } catch (Exception e) {
+            log.error("Error calling Reddit API for subreddit info: {}", e.getMessage(), e);
+            Map<String, Object> result = new HashMap<>();
+            result.put("count", 0);
+            result.put("users", 0);
+            return result;
+        }
     }
 
     private void ensureValidToken() {
