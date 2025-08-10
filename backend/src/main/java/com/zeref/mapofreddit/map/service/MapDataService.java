@@ -143,7 +143,7 @@ public class MapDataService {
                             .size(calculateNodeSize(subreddit.getSubscribers()))
                             .build();
                 })
-                .collect(Collectors.toList());
+                .toList();
     }
 
     /**
@@ -158,7 +158,7 @@ public class MapDataService {
                         .weight(edge.getWeight())
                         .sharedUsers(edge.getSharedUsers())
                         .build())
-                .collect(Collectors.toList());
+                .toList();
     }
 
     /**
