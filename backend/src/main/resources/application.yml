@@ -1,31 +1,97 @@
+# Database Configuration
 spring:
-  application:
-    name: reddit-be
-
   datasource:
-    url: ${DB_URL:jdbc:postgresql://localhost:5432/reddit}
-    username: ${DB_USER:root}
-    password: ${DB_PASSWORD:root}
-
+    url: jdbc:postgresql://localhost:5432/reddit
+    username: root
+    password: root
+    driver-class-name: org.postgresql.Driver
+  
+  # JPA Configuration
   jpa:
     hibernate:
       ddl-auto: update
+    show-sql: true
     properties:
       hibernate:
-        jdbc:
-          time_zone: UTC
         dialect: org.hibernate.dialect.PostgreSQLDialect
+        format_sql: true
+  
+  # Cache Configuration (in-memory for now)
+  cache:
+    type: simple
+    cache-names:
+      - subreddit-data
+      - collection-status
+      - collection-responses
 
-  task:
-    scheduling:
-      pool:
-        size: 2
-
+# Server Configuration
 server:
   port: 8081
 
+# Reddit API Configuration
+reddit:
+  client:
+    id: your_reddit_client_id
+    secret: your_reddit_client_secret
+  user:
+    agent: MapOfReddit/1.0
+
+# Collection Configuration
+collection:
+  background:
+    enabled: true
+    schedule: "0 0 2 * * *"
+  popular:
+    subreddits:
+      - programming
+      - javascript
+      - python
+      - java
+      - webdev
+      - gaming
+      - movies
+      - music
+      - books
+      - science
+      - technology
+      - news
+      - worldnews
+      - politics
+      - sports
+      - askreddit
+      - funny
+      - pics
+      - videos
+      - gifs
+      - todayilearned
+      - explainlikeimfive
+      - showerthoughts
+      - writingprompts
+      - nosleep
+  cache:
+    ttl:
+      hours: 6
+  rate:
+    limit:
+      reddit: 60
+      pushshift: 1000
+
+# Cache Settings
+cache:
+  l1:
+    size: 1000
+  l2:
+    ttl:
+      hours: 24
+  l3:
+    ttl:
+      days: 7
+
+# Logging Configuration
 springdoc:
   api-docs:
     path: /api-docs
   swagger-ui:
-    path: /swagger-ui
+    path: /swagger-ui.html
+    operationsSorter: method
+    tagsSorter: alpha
