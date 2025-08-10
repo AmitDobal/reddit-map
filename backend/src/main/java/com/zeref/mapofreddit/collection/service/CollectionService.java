@@ -9,6 +9,7 @@ import com.zeref.mapofreddit.subreddit.entity.SubredditEntity;
 import com.zeref.mapofreddit.subreddit.repository.SubredditRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.stereotype.Service;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.transaction.annotation.Transactional;
@@ -338,24 +339,6 @@ public class CollectionService {
     }
 
     /**
-     * Update collection status and metrics
-     */
-    private void updateCollectionStatus(String collectionType, CollectionResponseDto response) {
-        lastCollectionTimes.put(collectionType, response.getCollectedAt());
-
-        if ("completed".equals(response.getStatus())) {
-            if (collectionType.contains("subreddits")) {
-                collectionCounts.merge("subreddits", response.getRecordsCollected(), Integer::sum);
-            } else if (collectionType.contains("comments")) {
-                collectionCounts.merge("comments", response.getRecordsCollected(), Integer::sum);
-            }
-        }
-
-        // Clear cache to ensure fresh data
-        clearCollectionCache(collectionType);
-    }
-
-    /**
      * Clear collection-related caches (placeholder for future Redis implementation)
      */
     private void clearCollectionCache(String collectionType) {
@@ -388,5 +371,34 @@ public class CollectionService {
                 .filter(DataCollectionStrategy::isAvailable)
                 .map(DataCollectionStrategy::getStrategyName)
                 .collect(Collectors.toList());
+    }
+
+    /**
+     * Invalidate map cache when new data is collected
+     */
+    @CacheEvict(value = { "full-map-data", "similarities", "clusters", "positions" }, allEntries = true)
+    public void invalidateMapCache() {
+        log.info("Invalidating map cache due to new data collection");
+    }
+
+    /**
+     * Update collection status and invalidate cache
+     */
+    private void updateCollectionStatus(String collectionType, CollectionResponseDto response) {
+        lastCollectionTimes.put(collectionType, response.getCollectedAt());
+
+        if ("completed".equals(response.getStatus())) {
+            if (collectionType.contains("subreddits")) {
+                collectionCounts.merge("subreddits", response.getRecordsCollected(), Integer::sum);
+            } else if (collectionType.contains("comments")) {
+                collectionCounts.merge("comments", response.getRecordsCollected(), Integer::sum);
+            }
+
+            // Invalidate cache when new data is successfully collected
+            invalidateMapCache();
+        }
+
+        // Clear cache to ensure fresh data
+        clearCollectionCache(collectionType);
     }
 }

@@ -1,12 +1,17 @@
 package com.zeref.mapofreddit.similarity.service;
 
 import com.zeref.mapofreddit.collection.service.DataProcessingService;
+import com.zeref.mapofreddit.clustering.entity.SubredditSimilarityEntity;
+import com.zeref.mapofreddit.clustering.repository.SubredditSimilarityRepository;
 import com.zeref.mapofreddit.similarity.dto.SimilarityEdgeDto;
 import com.zeref.mapofreddit.similarity.dto.SimilarityMatrixDto;
 import com.zeref.mapofreddit.subreddit.entity.SubredditEntity;
+import com.zeref.mapofreddit.subreddit.repository.SubredditRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.*;
 import java.util.stream.Collectors;
@@ -17,6 +22,8 @@ import java.util.stream.Collectors;
 public class SimilarityService {
 
     private final DataProcessingService dataProcessingService;
+    private final SubredditSimilarityRepository similarityRepository;
+    private final SubredditRepository subredditRepository;
 
     /**
      * Calculate Jaccard similarity between two subreddits
@@ -206,5 +213,58 @@ public class SimilarityService {
         Set<String> union = new HashSet<>(set1);
         union.addAll(set2);
         return union.size();
+    }
+
+    /**
+     * Get similarities from database or calculate if not available
+     */
+    @Cacheable("similarities")
+    public List<SimilarityEdgeDto> getSimilaritiesFromDatabase(float minSimilarity) {
+        log.info("Getting similarities from database with min similarity: {}", minSimilarity);
+
+        List<SubredditSimilarityEntity> entities = similarityRepository
+                .findAllSimilaritiesAboveThreshold(minSimilarity);
+
+        return entities.stream()
+                .map(this::convertToDto)
+                .collect(Collectors.toList());
+    }
+
+    /**
+     * Save calculated similarities to database
+     */
+    @Transactional
+    public void saveSimilaritiesToDatabase(List<SimilarityEdgeDto> similarities) {
+        log.info("Saving {} similarities to database", similarities.size());
+
+        for (SimilarityEdgeDto similarity : similarities) {
+            SubredditEntity subredditA = subredditRepository.findByName(similarity.getSource())
+                    .orElseThrow(() -> new RuntimeException("Subreddit not found: " + similarity.getSource()));
+
+            SubredditEntity subredditB = subredditRepository.findByName(similarity.getTarget())
+                    .orElseThrow(() -> new RuntimeException("Subreddit not found: " + similarity.getTarget()));
+
+            SubredditSimilarityEntity entity = new SubredditSimilarityEntity();
+            entity.setSubredditA(subredditA);
+            entity.setSubredditB(subredditB);
+            entity.setJaccardSimilarity(similarity.getJaccardSimilarity());
+            entity.setCosineSimilarity(similarity.getCosineSimilarity());
+            entity.setSharedUsers(similarity.getSharedUsers());
+            entity.setTotalUsers(similarity.getTotalUsers());
+
+            similarityRepository.save(entity);
+        }
+    }
+
+    private SimilarityEdgeDto convertToDto(SubredditSimilarityEntity entity) {
+        return SimilarityEdgeDto.builder()
+                .source(entity.getSubredditA().getName())
+                .target(entity.getSubredditB().getName())
+                .jaccardSimilarity(entity.getJaccardSimilarity())
+                .cosineSimilarity(entity.getCosineSimilarity())
+                .sharedUsers(entity.getSharedUsers())
+                .totalUsers(entity.getTotalUsers())
+                .weight(Math.max(entity.getJaccardSimilarity(), entity.getCosineSimilarity()))
+                .build();
     }
 }

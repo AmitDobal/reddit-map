@@ -1,16 +1,24 @@
 package com.zeref.mapofreddit.map.service;
 
 import com.zeref.mapofreddit.clustering.dto.ClusterDto;
+import com.zeref.mapofreddit.clustering.entity.SubredditClusterEntity;
+import com.zeref.mapofreddit.clustering.entity.SubredditSimilarityEntity;
+import com.zeref.mapofreddit.clustering.repository.SubredditClusterRepository;
+import com.zeref.mapofreddit.clustering.repository.SubredditSimilarityRepository;
 import com.zeref.mapofreddit.clustering.service.ClusteringService;
 import com.zeref.mapofreddit.map.dto.MapDataDto;
 import com.zeref.mapofreddit.map.dto.MapPositionDto;
+import com.zeref.mapofreddit.map.entity.SubredditPositionEntity;
+import com.zeref.mapofreddit.map.repository.SubredditPositionRepository;
 import com.zeref.mapofreddit.similarity.dto.SimilarityEdgeDto;
 import com.zeref.mapofreddit.similarity.service.SimilarityService;
 import com.zeref.mapofreddit.subreddit.entity.SubredditEntity;
 import com.zeref.mapofreddit.subreddit.repository.SubredditRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.*;
 import java.util.stream.Collectors;
@@ -24,12 +32,16 @@ public class MapDataService {
     private final SimilarityService similarityService;
     private final ClusteringService clusteringService;
     private final PositionService positionService;
+    private final SubredditSimilarityRepository similarityRepository;
+    private final SubredditClusterRepository clusterRepository;
+    private final SubredditPositionRepository positionRepository;
 
     /**
-     * Generate complete map data for visualization
+     * Generate complete map data for visualization with caching
      */
+    @Cacheable("full-map-data")
     public MapDataDto generateFullMapData() {
-        log.info("Generating full map data");
+        log.info("Generating full map data (cached)");
 
         // 1. Get all active subreddits
         List<SubredditEntity> subreddits = subredditRepository.findByIsActiveTrue();
@@ -43,22 +55,20 @@ public class MapDataService {
                     .build();
         }
 
-        // 2. Calculate similarities
-        List<SimilarityEdgeDto> similarities = similarityService.calculateSimilarities(subreddits);
-        log.info("Calculated {} similarity edges", similarities.size());
+        // 2. Get similarities from database (or calculate if not available)
+        List<SimilarityEdgeDto> similarities = getSimilaritiesWithFallback(subreddits);
+        log.info("Retrieved {} similarity edges", similarities.size());
 
-        // 3. Perform clustering
-        List<ClusterDto> clusters = clusteringService.clusterSubreddits(subreddits, similarities);
-        log.info("Created {} clusters", clusters.size());
+        // 3. Get clusters from database (or calculate if not available)
+        List<ClusterDto> clusters = getClustersWithFallback(subreddits, similarities);
+        log.info("Retrieved {} clusters", clusters.size());
 
-        // 4. Calculate positions
-        Map<String, MapPositionDto> positions = positionService.calculatePositions(subreddits, similarities);
-        log.info("Calculated positions for {} subreddits", positions.size());
+        // 4. Get positions from database (or calculate if not available)
+        Map<String, MapPositionDto> positions = getPositionsWithFallback(subreddits, similarities);
+        log.info("Retrieved positions for {} subreddits", positions.size());
 
-        // 5. Build map nodes
+        // 5. Build response
         List<MapDataDto.MapNodeDto> nodes = buildMapNodes(subreddits, positions, clusters);
-
-        // 6. Build map edges
         List<MapDataDto.MapEdgeDto> edges = buildMapEdges(similarities);
 
         return MapDataDto.builder()
@@ -195,5 +205,177 @@ public class MapDataService {
                 .build();
 
         return List.of(cluster);
+    }
+
+    /**
+     * Get similarities with fallback to calculation
+     */
+    private List<SimilarityEdgeDto> getSimilaritiesWithFallback(List<SubredditEntity> subreddits) {
+        // Try to get from database first
+        List<SubredditSimilarityEntity> dbSimilarities = similarityRepository.findAllSimilaritiesAboveThreshold(0.001f);
+
+        if (!dbSimilarities.isEmpty()) {
+            log.info("Using {} similarities from database", dbSimilarities.size());
+            return dbSimilarities.stream()
+                    .map(this::convertSimilarityToDto)
+                    .toList();
+        }
+
+        // Calculate if not in database
+        log.info("No similarities in database, calculating...");
+        List<SimilarityEdgeDto> calculated = similarityService.calculateSimilarities(subreddits);
+
+        // Save to database for future use
+        similarityService.saveSimilaritiesToDatabase(calculated);
+
+        return calculated;
+    }
+
+    /**
+     * Get clusters with fallback to calculation
+     */
+    private List<ClusterDto> getClustersWithFallback(List<SubredditEntity> subreddits,
+            List<SimilarityEdgeDto> similarities) {
+        // Try to get from database first
+        List<SubredditClusterEntity> dbClusters = clusterRepository.findAll();
+
+        if (!dbClusters.isEmpty()) {
+            log.info("Using {} clusters from database", dbClusters.size());
+            return convertClustersFromDatabase(dbClusters);
+        }
+
+        // Calculate if not in database
+        log.info("No clusters in database, calculating...");
+        List<ClusterDto> calculated = clusteringService.clusterSubreddits(subreddits, similarities);
+
+        // Save to database for future use
+        saveClustersToDatabase(calculated);
+
+        return calculated;
+    }
+
+    /**
+     * Get positions with fallback to calculation
+     */
+    private Map<String, MapPositionDto> getPositionsWithFallback(List<SubredditEntity> subreddits,
+            List<SimilarityEdgeDto> similarities) {
+        // Try to get from database first
+        List<SubredditPositionEntity> dbPositions = positionRepository.findAll();
+
+        if (!dbPositions.isEmpty()) {
+            log.info("Using {} positions from database", dbPositions.size());
+            return convertPositionsFromDatabase(dbPositions);
+        }
+
+        // Calculate if not in database
+        log.info("No positions in database, calculating...");
+        Map<String, MapPositionDto> calculated = positionService.calculatePositions(subreddits, similarities);
+
+        // Save to database for future use
+        savePositionsToDatabase(calculated);
+
+        return calculated;
+    }
+
+    /**
+     * Convert similarity entity to DTO
+     */
+    private SimilarityEdgeDto convertSimilarityToDto(SubredditSimilarityEntity entity) {
+        return SimilarityEdgeDto.builder()
+                .source(entity.getSubredditA().getName())
+                .target(entity.getSubredditB().getName())
+                .jaccardSimilarity(entity.getJaccardSimilarity())
+                .cosineSimilarity(entity.getCosineSimilarity())
+                .sharedUsers(entity.getSharedUsers())
+                .totalUsers(entity.getTotalUsers())
+                .weight(Math.max(entity.getJaccardSimilarity(), entity.getCosineSimilarity()))
+                .build();
+    }
+
+    /**
+     * Convert clusters from database entities
+     */
+    private List<ClusterDto> convertClustersFromDatabase(List<SubredditClusterEntity> entities) {
+        Map<Integer, List<SubredditClusterEntity>> clusterGroups = entities.stream()
+                .collect(Collectors.groupingBy(SubredditClusterEntity::getClusterId));
+
+        return clusterGroups.entrySet().stream()
+                .map(entry -> {
+                    List<SubredditClusterEntity> clusterEntities = entry.getValue();
+                    SubredditClusterEntity first = clusterEntities.get(0);
+
+                    return ClusterDto.builder()
+                            .id(entry.getKey())
+                            .name(first.getClusterName())
+                            .subreddits(clusterEntities.stream()
+                                    .map(entity -> entity.getSubreddit().getName())
+                                    .collect(Collectors.toList()))
+                            .size(clusterEntities.size())
+                            .confidence(first.getConfidenceScore())
+                            .build();
+                })
+                .collect(Collectors.toList());
+    }
+
+    /**
+     * Convert positions from database entities
+     */
+    private Map<String, MapPositionDto> convertPositionsFromDatabase(List<SubredditPositionEntity> entities) {
+        return entities.stream()
+                .collect(Collectors.toMap(
+                        entity -> entity.getSubreddit().getName(),
+                        entity -> MapPositionDto.builder()
+                                .x(entity.getXCoordinate())
+                                .y(entity.getYCoordinate())
+                                .build()));
+    }
+
+    /**
+     * Save clusters to database
+     */
+    @Transactional
+    private void saveClustersToDatabase(List<ClusterDto> clusters) {
+        log.info("Saving {} clusters to database", clusters.size());
+
+        for (ClusterDto cluster : clusters) {
+            for (String subredditName : cluster.getSubreddits()) {
+                SubredditEntity subreddit = subredditRepository.findByName(subredditName)
+                        .orElseThrow(() -> new RuntimeException("Subreddit not found: " + subredditName));
+
+                SubredditClusterEntity entity = new SubredditClusterEntity();
+                entity.setClusterId(cluster.getId());
+                entity.setSubreddit(subreddit);
+                entity.setClusterName(cluster.getName());
+                entity.setClusterDescription("Auto-generated cluster");
+                entity.setConfidenceScore(cluster.getConfidence());
+
+                clusterRepository.save(entity);
+            }
+        }
+    }
+
+    /**
+     * Save positions to database
+     */
+    @Transactional
+    private void savePositionsToDatabase(Map<String, MapPositionDto> positions) {
+        log.info("Saving {} positions to database", positions.size());
+
+        for (Map.Entry<String, MapPositionDto> entry : positions.entrySet()) {
+            String subredditName = entry.getKey();
+            MapPositionDto position = entry.getValue();
+
+            SubredditEntity subreddit = subredditRepository.findByName(subredditName)
+                    .orElseThrow(() -> new RuntimeException("Subreddit not found: " + subredditName));
+
+            SubredditPositionEntity entity = new SubredditPositionEntity();
+            entity.setSubreddit(subreddit);
+            entity.setXCoordinate(position.getX());
+            entity.setYCoordinate(position.getY());
+            entity.setZCoordinate(0.0f); // 2D for now
+            entity.setClusterId(0); // Will be updated when clusters are saved
+
+            positionRepository.save(entity);
+        }
     }
 }

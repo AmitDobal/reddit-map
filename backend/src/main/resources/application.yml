@@ -5,7 +5,7 @@ spring:
     username: root
     password: root
     driver-class-name: org.postgresql.Driver
-  
+
   # JPA Configuration
   jpa:
     hibernate:
@@ -14,8 +14,8 @@ spring:
     properties:
       hibernate:
         dialect: org.hibernate.dialect.PostgreSQLDialect
-#        format_sql: true
-  
+  #        format_sql: true
+
   # Cache Configuration (in-memory for now)
   cache:
     type: simple
@@ -23,6 +23,19 @@ spring:
       - subreddit-data
       - collection-status
       - collection-responses
+      - full-map-data
+      - similarities
+      - clusters
+      - positions
+    simple:
+      cache-names:
+        - subreddit-data
+        - collection-status
+        - collection-responses
+        - full-map-data
+        - similarities
+        - clusters
+        - positions
 
 # Server Configuration
 server:
