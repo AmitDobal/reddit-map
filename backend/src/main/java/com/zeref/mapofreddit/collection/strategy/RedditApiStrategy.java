@@ -91,6 +91,14 @@ public class RedditApiStrategy implements DataCollectionStrategy {
             long processingTime = System.currentTimeMillis() - startTime;
             String processingTimeStr = String.format("%.2f", processingTime / 1000.0);
 
+            // Always include subreddit info in the raw data
+            Map<String, Object> collectedData = getCollectedData(request.getDataType(), subreddit, request.getLimit());
+            Map<String, Object> subredditInfo = collectSubredditInfo(subreddit);
+
+            // Merge subreddit info with collected data
+            Map<String, Object> combinedData = new HashMap<>(collectedData);
+            combinedData.putAll(subredditInfo);
+
             return new CollectionResponseDto(
                     subreddit,
                     recordsCollected,
@@ -99,7 +107,7 @@ public class RedditApiStrategy implements DataCollectionStrategy {
                     "completed",
                     LocalDateTime.now(),
                     null,
-                    getCollectedData(request.getDataType(), subreddit, request.getLimit()));
+                    combinedData);
 
         } catch (Exception e) {
             log.error("Error collecting data from Reddit API for subreddit: {}", subreddit, e);

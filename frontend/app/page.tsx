@@ -46,10 +46,12 @@ export default function HomePage() {
           subreddits: c.subreddits.length,
         }))
       );
+      console.log("🔍 Setting map data state...");
       setMapData(data);
       setViewMode("full");
       setSelectedNode(null);
       setSelectedSubreddit(null);
+      console.log("✅ State updated, mapData should now be:", data);
     } catch (error) {
       console.error("❌ Failed to load full map data:", error);
       console.error("Error details:", {

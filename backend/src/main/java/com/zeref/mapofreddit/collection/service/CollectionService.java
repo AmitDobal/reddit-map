@@ -189,6 +189,11 @@ public class CollectionService {
             // Convert CollectionResponseDto to Map for processing
             Map<String, Object> collectedData = convertResponseToMap(response);
 
+            // Update subreddit information (including subscriber count)
+            if (response.getRawData() != null) {
+                dataProcessingService.updateSubredditInfo(subreddit, response.getRawData());
+            }
+
             // Process user-subreddit relationships
             dataProcessingService.processUserSubredditRelationships(subreddit, collectedData);
 

@@ -215,13 +215,54 @@ public class DataProcessingService {
                     newSubreddit.setName(subredditName);
                     newSubreddit.setDisplayName(subredditName);
                     newSubreddit.setDescription("Data collected from Reddit API");
-                    newSubreddit.setSubscribers(0);
+                    newSubreddit.setSubscribers(0); // Will be updated when subreddit info is collected
                     newSubreddit.setActiveUsers(0);
                     newSubreddit.setCreatedUtc(LocalDateTime.now());
                     newSubreddit.setLastUpdated(LocalDateTime.now());
                     newSubreddit.setIsActive(true);
                     return subredditRepository.save(newSubreddit);
                 });
+    }
+
+    /**
+     * Update subreddit with information from API
+     */
+    public void updateSubredditInfo(String subredditName, Map<String, Object> subredditInfo) {
+        try {
+            SubredditEntity subreddit = subredditRepository.findByName(subredditName)
+                    .orElseGet(() -> ensureSubredditExists(subredditName));
+
+            // Update subscriber count if available
+            if (subredditInfo.containsKey("users")) {
+                Object subscribers = subredditInfo.get("users");
+                if (subscribers instanceof Number) {
+                    subreddit.setSubscribers(((Number) subscribers).intValue());
+                    log.info("Updated r/{} subscribers to: {}", subredditName, subscribers);
+                }
+            }
+
+            // Update display name if available
+            if (subredditInfo.containsKey("display_name")) {
+                String displayName = (String) subredditInfo.get("display_name");
+                if (displayName != null && !displayName.isEmpty()) {
+                    subreddit.setDisplayName(displayName);
+                }
+            }
+
+            // Update description if available
+            if (subredditInfo.containsKey("description")) {
+                String description = (String) subredditInfo.get("description");
+                if (description != null && !description.isEmpty()) {
+                    subreddit.setDescription(description);
+                }
+            }
+
+            subreddit.setLastUpdated(LocalDateTime.now());
+            subredditRepository.save(subreddit);
+
+        } catch (Exception e) {
+            log.error("Error updating subreddit info for r/{}: {}", subredditName, e.getMessage(), e);
+        }
     }
 
     /**
