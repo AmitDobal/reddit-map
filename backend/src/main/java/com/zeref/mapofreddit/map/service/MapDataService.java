@@ -39,7 +39,7 @@ public class MapDataService {
         /**
          * Generate complete map data for visualization with caching
          */
-        @Cacheable("full-map-data")
+        // @Cacheable("full-map-data")
         public MapDataDto generateFullMapData() {
                 log.info("Generating full map data (cached)");
 

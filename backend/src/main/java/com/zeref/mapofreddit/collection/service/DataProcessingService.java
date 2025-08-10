@@ -2,6 +2,10 @@ package com.zeref.mapofreddit.collection.service;
 
 import com.zeref.mapofreddit.activity.entity.UserSubredditActivityEntity;
 import com.zeref.mapofreddit.activity.repository.UserSubredditActivityRepository;
+import com.zeref.mapofreddit.collection.dto.CommentsResponseDto;
+import com.zeref.mapofreddit.collection.dto.PostsResponseDto;
+import com.zeref.mapofreddit.collection.dto.CommentDto;
+import com.zeref.mapofreddit.collection.dto.PostDto;
 import com.zeref.mapofreddit.content.entity.CommentEntity;
 import com.zeref.mapofreddit.content.entity.PostEntity;
 import com.zeref.mapofreddit.content.repository.CommentRepository;
@@ -100,33 +104,64 @@ public class DataProcessingService {
         try {
             // Extract from comments
             if (collectedData.containsKey("comments")) {
-                List<Map<String, Object>> comments = (List<Map<String, Object>>) collectedData.get("comments");
-                for (Map<String, Object> comment : comments) {
-                    String author = (String) comment.get("author");
-                    if (author != null && !author.isEmpty()) {
-                        usernames.add(author);
+                Object commentsObj = collectedData.get("comments");
+                if (commentsObj instanceof CommentsResponseDto) {
+                    CommentsResponseDto commentsResponse = (CommentsResponseDto) commentsObj;
+                    if (commentsResponse.getComments() != null) {
+                        for (CommentDto comment : commentsResponse.getComments()) {
+                            String author = comment.getAuthor();
+                            if (author != null && !author.isEmpty()) {
+                                usernames.add(author);
+                            }
+                        }
+                    }
+                } else if (commentsObj instanceof List) {
+                    // Fallback for old format
+                    List<Map<String, Object>> comments = (List<Map<String, Object>>) commentsObj;
+                    for (Map<String, Object> comment : comments) {
+                        String author = (String) comment.get("author");
+                        if (author != null && !author.isEmpty()) {
+                            usernames.add(author);
+                        }
                     }
                 }
             }
 
             // Extract from posts
             if (collectedData.containsKey("posts")) {
-                List<Map<String, Object>> posts = (List<Map<String, Object>>) collectedData.get("posts");
-                for (Map<String, Object> post : posts) {
-                    String author = (String) post.get("author");
-                    if (author != null && !author.isEmpty()) {
-                        usernames.add(author);
+                Object postsObj = collectedData.get("posts");
+                if (postsObj instanceof PostsResponseDto) {
+                    PostsResponseDto postsResponse = (PostsResponseDto) postsObj;
+                    if (postsResponse.getPosts() != null) {
+                        for (PostDto post : postsResponse.getPosts()) {
+                            String author = post.getAuthor();
+                            if (author != null && !author.isEmpty()) {
+                                usernames.add(author);
+                            }
+                        }
+                    }
+                } else if (postsObj instanceof List) {
+                    // Fallback for old format
+                    List<Map<String, Object>> posts = (List<Map<String, Object>>) postsObj;
+                    for (Map<String, Object> post : posts) {
+                        String author = (String) post.get("author");
+                        if (author != null && !author.isEmpty()) {
+                            usernames.add(author);
+                        }
                     }
                 }
             }
 
-            // Extract from submissions
+            // Extract from submissions (fallback for old format)
             if (collectedData.containsKey("submissions")) {
-                List<Map<String, Object>> submissions = (List<Map<String, Object>>) collectedData.get("submissions");
-                for (Map<String, Object> submission : submissions) {
-                    String author = (String) submission.get("author");
-                    if (author != null && !author.isEmpty()) {
-                        usernames.add(author);
+                Object submissionsObj = collectedData.get("submissions");
+                if (submissionsObj instanceof List) {
+                    List<Map<String, Object>> submissions = (List<Map<String, Object>>) submissionsObj;
+                    for (Map<String, Object> submission : submissions) {
+                        String author = (String) submission.get("author");
+                        if (author != null && !author.isEmpty()) {
+                            usernames.add(author);
+                        }
                     }
                 }
             }
@@ -150,14 +185,32 @@ public class DataProcessingService {
         try {
             // Count comments
             if (collectedData.containsKey("comments")) {
-                List<Map<String, Object>> comments = (List<Map<String, Object>>) collectedData.get("comments");
-                for (Map<String, Object> comment : comments) {
-                    String author = (String) comment.get("author");
-                    if (username.equals(author)) {
-                        commentCount++;
-                        Object score = comment.get("score");
-                        if (score instanceof Number) {
-                            totalScore += ((Number) score).intValue();
+                Object commentsObj = collectedData.get("comments");
+                if (commentsObj instanceof CommentsResponseDto) {
+                    CommentsResponseDto commentsResponse = (CommentsResponseDto) commentsObj;
+                    if (commentsResponse.getComments() != null) {
+                        for (CommentDto comment : commentsResponse.getComments()) {
+                            String author = comment.getAuthor();
+                            if (username.equals(author)) {
+                                commentCount++;
+                                Integer score = comment.getScore();
+                                if (score != null) {
+                                    totalScore += score;
+                                }
+                            }
+                        }
+                    }
+                } else if (commentsObj instanceof List) {
+                    // Fallback for old format
+                    List<Map<String, Object>> comments = (List<Map<String, Object>>) commentsObj;
+                    for (Map<String, Object> comment : comments) {
+                        String author = (String) comment.get("author");
+                        if (username.equals(author)) {
+                            commentCount++;
+                            Object score = comment.get("score");
+                            if (score instanceof Number) {
+                                totalScore += ((Number) score).intValue();
+                            }
                         }
                     }
                 }
@@ -165,14 +218,32 @@ public class DataProcessingService {
 
             // Count posts
             if (collectedData.containsKey("posts")) {
-                List<Map<String, Object>> posts = (List<Map<String, Object>>) collectedData.get("posts");
-                for (Map<String, Object> post : posts) {
-                    String author = (String) post.get("author");
-                    if (username.equals(author)) {
-                        postCount++;
-                        Object score = post.get("score");
-                        if (score instanceof Number) {
-                            totalScore += ((Number) score).intValue();
+                Object postsObj = collectedData.get("posts");
+                if (postsObj instanceof PostsResponseDto) {
+                    PostsResponseDto postsResponse = (PostsResponseDto) postsObj;
+                    if (postsResponse.getPosts() != null) {
+                        for (PostDto post : postsResponse.getPosts()) {
+                            String author = post.getAuthor();
+                            if (username.equals(author)) {
+                                postCount++;
+                                Integer score = post.getScore();
+                                if (score != null) {
+                                    totalScore += score;
+                                }
+                            }
+                        }
+                    }
+                } else if (postsObj instanceof List) {
+                    // Fallback for old format
+                    List<Map<String, Object>> posts = (List<Map<String, Object>>) postsObj;
+                    for (Map<String, Object> post : posts) {
+                        String author = (String) post.get("author");
+                        if (username.equals(author)) {
+                            postCount++;
+                            Object score = post.get("score");
+                            if (score instanceof Number) {
+                                totalScore += ((Number) score).intValue();
+                            }
                         }
                     }
                 }

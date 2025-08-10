@@ -175,8 +175,9 @@ export function RedditMap({
             y: 0,
             count: 0,
           };
-          cluster.x += node.x || 0;
-          cluster.y += node.y || 0;
+          const simNode = node as SimulationNode;
+          cluster.x += simNode.x || 0;
+          cluster.y += simNode.y || 0;
           cluster.count += 1;
           clusters.set(node.cluster, cluster);
         });
@@ -187,14 +188,15 @@ export function RedditMap({
           if (cluster && cluster.count > 1) {
             const clusterCenterX = cluster.x / cluster.count;
             const clusterCenterY = cluster.y / cluster.count;
-            const dx = clusterCenterX - (node.x || 0);
-            const dy = clusterCenterY - (node.y || 0);
+            const simNode = node as SimulationNode;
+            const dx = clusterCenterX - (simNode.x || 0);
+            const dy = clusterCenterY - (simNode.y || 0);
             const distance = Math.sqrt(dx * dx + dy * dy);
 
             if (distance > 0) {
               const force = alpha * 0.1; // Cluster attraction force
-              node.vx = (node.vx || 0) + (dx / distance) * force;
-              node.vy = (node.vy || 0) + (dy / distance) * force;
+              simNode.vx = (simNode.vx || 0) + (dx / distance) * force;
+              simNode.vy = (simNode.vy || 0) + (dy / distance) * force;
             }
           }
         });

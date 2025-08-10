@@ -2,6 +2,12 @@ package com.zeref.mapofreddit.collection.strategy;
 
 import com.zeref.mapofreddit.collection.dto.CollectionRequestDto;
 import com.zeref.mapofreddit.collection.dto.CollectionResponseDto;
+import com.zeref.mapofreddit.collection.dto.SubredditResponseDto;
+import com.zeref.mapofreddit.collection.dto.CommentsResponseDto;
+import com.zeref.mapofreddit.collection.dto.PostsResponseDto;
+import com.zeref.mapofreddit.collection.dto.SubredditInfoDto;
+import com.zeref.mapofreddit.collection.dto.CommentDto;
+import com.zeref.mapofreddit.collection.dto.PostDto;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -65,21 +71,26 @@ public class RedditApiStrategy implements DataCollectionStrategy {
             int recordsCollected = 0;
             int usersFound = 0;
 
+            // Always collect subreddit info first to get accurate subscriber count
+            SubredditResponseDto subredditInfo = collectSubredditInfo(subreddit);
+            int actualSubscribers = subredditInfo.getSubscribers() != null ? subredditInfo.getSubscribers() : 0;
+
+            log.info("Subreddit {} has {} actual subscribers", subreddit, actualSubscribers);
+
             switch (request.getDataType()) {
                 case "comments":
-                    Map<String, Object> commentData = collectComments(subreddit, request.getLimit());
-                    recordsCollected = (Integer) commentData.get("count");
-                    usersFound = (Integer) commentData.get("users");
+                    CommentsResponseDto commentData = collectComments(subreddit, request.getLimit());
+                    recordsCollected = commentData.getCount();
+                    usersFound = commentData.getUniqueUsers();
                     break;
                 case "posts":
-                    Map<String, Object> postData = collectPosts(subreddit, request.getLimit());
-                    recordsCollected = (Integer) postData.get("count");
-                    usersFound = (Integer) postData.get("users");
+                    PostsResponseDto postData = collectPosts(subreddit, request.getLimit());
+                    recordsCollected = postData.getCount();
+                    usersFound = postData.getUniqueUsers();
                     break;
                 case "subreddits":
-                    Map<String, Object> subredditData = collectSubredditInfo(subreddit);
-                    recordsCollected = (Integer) subredditData.get("count");
-                    usersFound = (Integer) subredditData.get("users");
+                    recordsCollected = subredditInfo.getCount();
+                    usersFound = actualSubscribers; // Use actual subscriber count
                     break;
                 default:
                     throw new IllegalArgumentException("Unsupported data type: " + request.getDataType());
@@ -91,18 +102,29 @@ public class RedditApiStrategy implements DataCollectionStrategy {
             long processingTime = System.currentTimeMillis() - startTime;
             String processingTimeStr = String.format("%.2f", processingTime / 1000.0);
 
-            // Always include subreddit info in the raw data
-            Map<String, Object> collectedData = getCollectedData(request.getDataType(), subreddit, request.getLimit());
-            Map<String, Object> subredditInfo = collectSubredditInfo(subreddit);
+            // Create combined data with proper subscriber count
+            Map<String, Object> combinedData = new HashMap<>();
+            combinedData.put("subredditInfo", subredditInfo);
+            combinedData.put("actualSubscribers", actualSubscribers);
+            combinedData.put("dataType", request.getDataType());
+            combinedData.put("limit", request.getLimit());
 
-            // Merge subreddit info with collected data
-            Map<String, Object> combinedData = new HashMap<>(collectedData);
-            combinedData.putAll(subredditInfo);
+            // Add specific data based on type
+            switch (request.getDataType()) {
+                case "comments":
+                    CommentsResponseDto commentData2 = collectComments(subreddit, request.getLimit());
+                    combinedData.put("comments", commentData2);
+                    break;
+                case "posts":
+                    PostsResponseDto postData2 = collectPosts(subreddit, request.getLimit());
+                    combinedData.put("posts", postData2);
+                    break;
+            }
 
             return new CollectionResponseDto(
                     subreddit,
                     recordsCollected,
-                    usersFound,
+                    actualSubscribers, // Use actual subscriber count instead of usersFound
                     processingTimeStr,
                     "completed",
                     LocalDateTime.now(),
@@ -123,7 +145,7 @@ public class RedditApiStrategy implements DataCollectionStrategy {
         }
     }
 
-    private Map<String, Object> collectComments(String subreddit, int limit) {
+    private CommentsResponseDto collectComments(String subreddit, int limit) {
         log.info("Collecting comments for subreddit: {}", subreddit);
 
         String url = REDDIT_API_BASE_URL + "/r/" + subreddit + "/comments.json?limit=" + limit;
@@ -135,27 +157,28 @@ public class RedditApiStrategy implements DataCollectionStrategy {
             ResponseEntity<Map> response = restTemplate.exchange(url, HttpMethod.GET, entity, Map.class);
             log.info("Reddit API response status: {}", response.getStatusCode());
 
-            Map<String, Object> result = new HashMap<>();
             if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
                 Map<String, Object> data = (Map<String, Object>) response.getBody().get("data");
                 if (data != null) {
                     List<Map<String, Object>> children = (List<Map<String, Object>>) data.get("children");
                     if (children != null) {
-                        List<Map<String, Object>> comments = new ArrayList<>();
+                        List<CommentDto> comments = new ArrayList<>();
                         Set<String> uniqueUsers = new HashSet<>();
 
                         for (Map<String, Object> child : children) {
                             Map<String, Object> commentData = (Map<String, Object>) child.get("data");
                             if (commentData != null) {
-                                // Extract comment information
-                                Map<String, Object> comment = new HashMap<>();
-                                comment.put("id", commentData.get("id"));
-                                comment.put("author", commentData.get("author"));
-                                comment.put("body", commentData.get("body"));
-                                comment.put("score", commentData.get("score"));
-                                comment.put("created_utc", commentData.get("created_utc"));
-                                comment.put("parent_id", commentData.get("parent_id"));
-                                comment.put("link_id", commentData.get("link_id"));
+                                // Extract comment information using DTO
+                                CommentDto comment = CommentDto.builder()
+                                        .id((String) commentData.get("id"))
+                                        .author((String) commentData.get("author"))
+                                        .body((String) commentData.get("body"))
+                                        .score(safeCastToInteger(commentData.get("score")))
+                                        .createdUtc(safeCastToDouble(commentData.get("created_utc")))
+                                        .parentId((String) commentData.get("parent_id"))
+                                        .linkId((String) commentData.get("link_id"))
+                                        .subreddit((String) commentData.get("subreddit"))
+                                        .build();
 
                                 comments.add(comment);
 
@@ -167,46 +190,41 @@ public class RedditApiStrategy implements DataCollectionStrategy {
                             }
                         }
 
-                        result.put("comments", comments);
-                        result.put("count", comments.size());
-                        result.put("users", uniqueUsers.size());
-                        result.put("uniqueUsers", new ArrayList<>(uniqueUsers));
-
                         log.info("Collected {} comments with {} unique users from subreddit {}",
                                 comments.size(), uniqueUsers.size(), subreddit);
-                    } else {
-                        result.put("comments", new ArrayList<>());
-                        result.put("count", 0);
-                        result.put("users", 0);
-                        result.put("uniqueUsers", new ArrayList<>());
+
+                        return CommentsResponseDto.builder()
+                                .comments(comments)
+                                .count(comments.size())
+                                .uniqueUsers(uniqueUsers.size())
+                                .uniqueUserList(new ArrayList<>(uniqueUsers))
+                                .build();
                     }
-                } else {
-                    result.put("comments", new ArrayList<>());
-                    result.put("count", 0);
-                    result.put("users", 0);
-                    result.put("uniqueUsers", new ArrayList<>());
                 }
             } else {
                 log.warn("Reddit API returned non-success status: {}", response.getStatusCode());
-                result.put("comments", new ArrayList<>());
-                result.put("count", 0);
-                result.put("users", 0);
-                result.put("uniqueUsers", new ArrayList<>());
             }
 
-            return result;
+            // Return empty response if no data
+            return CommentsResponseDto.builder()
+                    .comments(new ArrayList<>())
+                    .count(0)
+                    .uniqueUsers(0)
+                    .uniqueUserList(new ArrayList<>())
+                    .build();
+
         } catch (Exception e) {
             log.error("Error calling Reddit API for comments: {}", e.getMessage(), e);
-            Map<String, Object> result = new HashMap<>();
-            result.put("comments", new ArrayList<>());
-            result.put("count", 0);
-            result.put("users", 0);
-            result.put("uniqueUsers", new ArrayList<>());
-            return result;
+            return CommentsResponseDto.builder()
+                    .comments(new ArrayList<>())
+                    .count(0)
+                    .uniqueUsers(0)
+                    .uniqueUserList(new ArrayList<>())
+                    .build();
         }
     }
 
-    private Map<String, Object> collectPosts(String subreddit, int limit) {
+    private PostsResponseDto collectPosts(String subreddit, int limit) {
         log.info("Collecting posts for subreddit: {}", subreddit);
 
         String url = REDDIT_API_BASE_URL + "/r/" + subreddit + "/hot.json?limit=" + limit;
@@ -218,28 +236,29 @@ public class RedditApiStrategy implements DataCollectionStrategy {
             ResponseEntity<Map> response = restTemplate.exchange(url, HttpMethod.GET, entity, Map.class);
             log.info("Reddit API response status: {}", response.getStatusCode());
 
-            Map<String, Object> result = new HashMap<>();
             if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
                 Map<String, Object> data = (Map<String, Object>) response.getBody().get("data");
                 if (data != null) {
                     List<Map<String, Object>> children = (List<Map<String, Object>>) data.get("children");
                     if (children != null) {
-                        List<Map<String, Object>> posts = new ArrayList<>();
+                        List<PostDto> posts = new ArrayList<>();
                         Set<String> uniqueUsers = new HashSet<>();
 
                         for (Map<String, Object> child : children) {
                             Map<String, Object> postData = (Map<String, Object>) child.get("data");
                             if (postData != null) {
-                                // Extract post information
-                                Map<String, Object> post = new HashMap<>();
-                                post.put("id", postData.get("id"));
-                                post.put("author", postData.get("author"));
-                                post.put("title", postData.get("title"));
-                                post.put("body", postData.get("selftext"));
-                                post.put("score", postData.get("score"));
-                                post.put("created_utc", postData.get("created_utc"));
-                                post.put("num_comments", postData.get("num_comments"));
-                                post.put("subreddit", postData.get("subreddit"));
+                                // Extract post information using DTO
+                                PostDto post = PostDto.builder()
+                                        .id((String) postData.get("id"))
+                                        .author((String) postData.get("author"))
+                                        .title((String) postData.get("title"))
+                                        .body((String) postData.get("selftext"))
+                                        .score(safeCastToInteger(postData.get("score")))
+                                        .createdUtc(safeCastToDouble(postData.get("created_utc")))
+                                        .numComments(safeCastToInteger(postData.get("num_comments")))
+                                        .subreddit((String) postData.get("subreddit"))
+                                        .url((String) postData.get("url"))
+                                        .build();
 
                                 posts.add(post);
 
@@ -251,46 +270,41 @@ public class RedditApiStrategy implements DataCollectionStrategy {
                             }
                         }
 
-                        result.put("posts", posts);
-                        result.put("count", posts.size());
-                        result.put("users", uniqueUsers.size());
-                        result.put("uniqueUsers", new ArrayList<>(uniqueUsers));
-
                         log.info("Collected {} posts with {} unique users from subreddit {}",
                                 posts.size(), uniqueUsers.size(), subreddit);
-                    } else {
-                        result.put("posts", new ArrayList<>());
-                        result.put("count", 0);
-                        result.put("users", 0);
-                        result.put("uniqueUsers", new ArrayList<>());
+
+                        return PostsResponseDto.builder()
+                                .posts(posts)
+                                .count(posts.size())
+                                .uniqueUsers(uniqueUsers.size())
+                                .uniqueUserList(new ArrayList<>(uniqueUsers))
+                                .build();
                     }
-                } else {
-                    result.put("posts", new ArrayList<>());
-                    result.put("count", 0);
-                    result.put("users", 0);
-                    result.put("uniqueUsers", new ArrayList<>());
                 }
             } else {
                 log.warn("Reddit API returned non-success status: {}", response.getStatusCode());
-                result.put("posts", new ArrayList<>());
-                result.put("count", 0);
-                result.put("users", 0);
-                result.put("uniqueUsers", new ArrayList<>());
             }
 
-            return result;
+            // Return empty response if no data
+            return PostsResponseDto.builder()
+                    .posts(new ArrayList<>())
+                    .count(0)
+                    .uniqueUsers(0)
+                    .uniqueUserList(new ArrayList<>())
+                    .build();
+
         } catch (Exception e) {
             log.error("Error calling Reddit API for posts: {}", e.getMessage(), e);
-            Map<String, Object> result = new HashMap<>();
-            result.put("posts", new ArrayList<>());
-            result.put("count", 0);
-            result.put("users", 0);
-            result.put("uniqueUsers", new ArrayList<>());
-            return result;
+            return PostsResponseDto.builder()
+                    .posts(new ArrayList<>())
+                    .count(0)
+                    .uniqueUsers(0)
+                    .uniqueUserList(new ArrayList<>())
+                    .build();
         }
     }
 
-    private Map<String, Object> collectSubredditInfo(String subreddit) {
+    private SubredditResponseDto collectSubredditInfo(String subreddit) {
         log.info("Collecting subreddit info for: {}", subreddit);
 
         String url = REDDIT_API_BASE_URL + "/r/" + subreddit + "/about";
@@ -302,31 +316,48 @@ public class RedditApiStrategy implements DataCollectionStrategy {
             ResponseEntity<Map> response = restTemplate.exchange(url, HttpMethod.GET, entity, Map.class);
             log.info("Reddit API response status: {}", response.getStatusCode());
 
-            Map<String, Object> result = new HashMap<>();
             if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
                 Map<String, Object> data = (Map<String, Object>) response.getBody().get("data");
                 if (data != null) {
-                    result.put("count", 1); // One subreddit
-                    Object subscribers = data.get("subscribers");
-                    result.put("users", subscribers != null ? subscribers : 0);
-                    log.info("Subreddit {} has {} subscribers", subreddit, subscribers);
-                } else {
-                    result.put("count", 0);
-                    result.put("users", 0);
+                    // Extract subreddit information using DTO
+                    SubredditInfoDto subredditInfo = SubredditInfoDto.builder()
+                            .name((String) data.get("display_name"))
+                            .displayName((String) data.get("display_name"))
+                            .description((String) data.get("description"))
+                            .subscribers(safeCastToInteger(data.get("subscribers")))
+                            .activeUsers(safeCastToInteger(data.get("active_user_count")))
+                            .publicDescription((String) data.get("public_description"))
+                            .url((String) data.get("url"))
+                            .isActive((Boolean) data.get("user_is_subscriber"))
+                            .build();
+
+                    Integer subscribers = subredditInfo.getSubscribers();
+                    log.info("Subreddit {} has {} actual subscribers", subreddit, subscribers);
+
+                    return SubredditResponseDto.builder()
+                            .subredditInfo(subredditInfo)
+                            .count(1) // One subreddit
+                            .subscribers(subscribers != null ? subscribers : 0)
+                            .build();
                 }
             } else {
                 log.warn("Reddit API returned non-success status: {}", response.getStatusCode());
-                result.put("count", 0);
-                result.put("users", 0);
             }
 
-            return result;
+            // Return empty response if no data
+            return SubredditResponseDto.builder()
+                    .subredditInfo(null)
+                    .count(0)
+                    .subscribers(0)
+                    .build();
+
         } catch (Exception e) {
             log.error("Error calling Reddit API for subreddit info: {}", e.getMessage(), e);
-            Map<String, Object> result = new HashMap<>();
-            result.put("count", 0);
-            result.put("users", 0);
-            return result;
+            return SubredditResponseDto.builder()
+                    .subredditInfo(null)
+                    .count(0)
+                    .subscribers(0)
+                    .build();
         }
     }
 
@@ -369,17 +400,6 @@ public class RedditApiStrategy implements DataCollectionStrategy {
         return headers;
     }
 
-    private int calculateUniqueUsers(Map<String, Object> data) {
-        // This is a simplified calculation
-        // In a real implementation, you would extract unique usernames from the
-        // response
-        Object count = data.get("dist");
-        if (count != null) {
-            return (Integer) count * 85 / 100; // Assume 85% of posts/comments have unique users
-        }
-        return 0;
-    }
-
     @Override
     public String getStrategyName() {
         return STRATEGY_NAME;
@@ -405,18 +425,44 @@ public class RedditApiStrategy implements DataCollectionStrategy {
     }
 
     /**
-     * Get the collected data based on data type
+     * Safely cast an object to Integer, handling null and different number types
      */
-    private Map<String, Object> getCollectedData(String dataType, String subreddit, int limit) {
-        switch (dataType) {
-            case "comments":
-                return collectComments(subreddit, limit);
-            case "posts":
-                return collectPosts(subreddit, limit);
-            case "subreddits":
-                return collectSubredditInfo(subreddit);
-            default:
-                return new HashMap<>();
+    private Integer safeCastToInteger(Object value) {
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof Integer) {
+            return (Integer) value;
+        }
+        if (value instanceof Number) {
+            return ((Number) value).intValue();
+        }
+        try {
+            return Integer.valueOf(value.toString());
+        } catch (NumberFormatException e) {
+            log.warn("Could not convert value to Integer: {}", value);
+            return null;
+        }
+    }
+
+    /**
+     * Safely cast an object to Double, handling null and different number types
+     */
+    private Double safeCastToDouble(Object value) {
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof Double) {
+            return (Double) value;
+        }
+        if (value instanceof Number) {
+            return ((Number) value).doubleValue();
+        }
+        try {
+            return Double.valueOf(value.toString());
+        } catch (NumberFormatException e) {
+            log.warn("Could not convert value to Double: {}", value);
+            return null;
         }
     }
 }

@@ -12,7 +12,6 @@ import { MapData, SubredditNode, Subreddit } from "@/lib/api";
 import { mapService } from "@/lib/services/MapService";
 import { searchService } from "@/lib/services/SearchService";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
-import { ApiTest } from "@/components/ApiTest";
 
 export default function HomePage() {
   const [mapData, setMapData] = useState<MapData | null>(null);
@@ -38,7 +37,7 @@ export default function HomePage() {
       console.log("✅ Received map data:", data);
       console.log(
         "🎨 Clusters:",
-        data.clusters.map((c) => ({
+        data?.clusters?.map((c) => ({
           id: c.id,
           name: c.name,
           color: c.color,
@@ -55,9 +54,9 @@ export default function HomePage() {
     } catch (error) {
       console.error("❌ Failed to load full map data:", error);
       console.error("Error details:", {
-        message: error.message,
-        stack: error.stack,
-        response: error.response?.data,
+        message: error instanceof Error ? error.message : String(error),
+        stack: error instanceof Error ? error.stack : undefined,
+        response: (error as { response?: { data?: unknown } })?.response?.data,
       });
     } finally {
       setLoading(false);
@@ -193,17 +192,17 @@ export default function HomePage() {
                     <div className="flex items-center gap-4 text-sm text-muted-foreground">
                       <div className="flex items-center gap-1">
                         <div className="w-2 h-2 bg-primary rounded-full"></div>
-                        <span>{mapData.nodes.length} subreddits</span>
+                        <span>{mapData?.nodes?.length} subreddits</span>
                       </div>
                       {displayMode === "map" && (
                         <div className="flex items-center gap-1">
                           <div className="w-2 h-2 bg-muted-foreground rounded-full"></div>
-                          <span>{mapData.edges.length} connections</span>
+                          <span>{mapData?.edges?.length} connections</span>
                         </div>
                       )}
                       <div className="flex items-center gap-1">
                         <div className="w-2 h-2 bg-secondary rounded-full"></div>
-                        <span>{mapData.clusters.length} clusters</span>
+                        <span>{mapData?.clusters?.length} clusters</span>
                       </div>
                     </div>
                   )}
@@ -249,7 +248,7 @@ export default function HomePage() {
                   </CardHeader>
                   <CardContent>
                     <div className="text-2xl font-bold">
-                      {mapData.nodes.length}
+                      {mapData?.nodes?.length}
                     </div>
                     <p className="text-xs text-muted-foreground">
                       Active communities in the network
@@ -266,7 +265,7 @@ export default function HomePage() {
                   </CardHeader>
                   <CardContent>
                     <div className="text-2xl font-bold">
-                      {mapData.edges.length}
+                      {mapData?.edges?.length}
                     </div>
                     <p className="text-xs text-muted-foreground">
                       Similarity relationships
@@ -283,7 +282,7 @@ export default function HomePage() {
                   </CardHeader>
                   <CardContent>
                     <div className="text-2xl font-bold">
-                      {mapData.clusters.length}
+                      {mapData?.clusters?.length}
                     </div>
                     <p className="text-xs text-muted-foreground">
                       Thematic groups
