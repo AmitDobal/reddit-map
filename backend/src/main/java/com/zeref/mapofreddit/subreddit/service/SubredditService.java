@@ -2,6 +2,7 @@ package com.zeref.mapofreddit.subreddit.service;
 
 import com.zeref.mapofreddit.common.exception.ResourceNotFoundException;
 import com.zeref.mapofreddit.subreddit.dto.ClusterDto;
+import com.zeref.mapofreddit.subreddit.dto.PositionDto;
 import com.zeref.mapofreddit.subreddit.dto.RelatedSubredditDto;
 import com.zeref.mapofreddit.subreddit.dto.SubredditDetailsDto;
 import com.zeref.mapofreddit.subreddit.dto.SubredditDto;
@@ -20,12 +21,15 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
 import com.zeref.mapofreddit.collection.dto.CollectionRequestDto;
 import com.zeref.mapofreddit.collection.dto.CollectionResponseDto;
 import com.zeref.mapofreddit.collection.service.CollectionService;
+import com.zeref.mapofreddit.similarity.dto.SimilarityEdgeDto;
+import com.zeref.mapofreddit.similarity.service.SimilarityService;
 
 @Slf4j
 @Service
@@ -36,6 +40,7 @@ public class SubredditService {
     private final SubredditRepository subredditRepository;
     private final SubredditMapper subredditMapper;
     private final CollectionService collectionService;
+    private final SimilarityService similarityService;
 
     public SubredditDto getSubredditByName(String name) {
         SubredditEntity subreddit = subredditRepository.findByName(name)
@@ -152,9 +157,39 @@ public class SubredditService {
     }
 
     public List<RelatedSubredditDto> getRelatedSubreddits(String name, Integer limit, Float minSimilarity) {
-        // TODO: Implement similarity calculation logic
-        // For now, returning empty list
-        return List.of();
+        log.info("Getting related subreddits for: {} with limit: {} and min similarity: {}",
+                name, limit, minSimilarity);
+
+        // Get all subreddits
+        List<SubredditEntity> allSubreddits = subredditRepository.findByIsActiveTrue();
+
+        // Get similar subreddits using similarity service
+        List<SimilarityEdgeDto> similarities = similarityService.getTopSimilarSubreddits(
+                name, allSubreddits, limit, minSimilarity);
+
+        // Convert to RelatedSubredditDto
+        return similarities.stream()
+                .map(edge -> {
+                    SubredditEntity targetSub = allSubreddits.stream()
+                            .filter(sub -> sub.getName().equals(edge.getTarget()))
+                            .findFirst()
+                            .orElse(null);
+
+                    if (targetSub != null) {
+                        return RelatedSubredditDto.builder()
+                                .name(edge.getTarget())
+                                .similarity(edge.getJaccardSimilarity())
+                                .sharedUsers(edge.getSharedUsers())
+                                .position(PositionDto.builder()
+                                        .x(0.0f) // Will be calculated by position service
+                                        .y(0.0f)
+                                        .build())
+                                .build();
+                    }
+                    return null;
+                })
+                .filter(Objects::nonNull)
+                .collect(Collectors.toList());
     }
 
     public SubredditSimilarityDto getSubredditSimilarity(String source, String target) {
@@ -177,10 +212,43 @@ public class SubredditService {
     }
 
     public List<SubredditDto> searchSubreddits(String query) {
-        List<SubredditEntity> subreddits = subredditRepository.searchByNameOrDescription(query);
-        return subreddits.stream()
+        log.info("Searching subreddits with query: {}", query);
+
+        // 1. Search database first
+        List<SubredditEntity> existingResults = subredditRepository.searchByNameOrDescription(query);
+        log.info("Found {} existing results in database for query: {}", existingResults.size(), query);
+
+        // 2. If no results, trigger real-time collection
+        if (existingResults.isEmpty()) {
+            log.info("No results found in database, triggering real-time collection for: {}", query);
+
+            try {
+                CollectionRequestDto request = new CollectionRequestDto();
+                request.setLimit(50);
+                request.setDataType("subreddits");
+
+                CollectionResponseDto response = collectionService.collectOnDemand(query, request);
+
+                if ("completed".equals(response.getStatus())) {
+                    log.info("Real-time collection completed for: {}", query);
+
+                    // Re-search database after collection
+                    existingResults = subredditRepository.searchByNameOrDescription(query);
+                    log.info("Found {} results after collection for query: {}", existingResults.size(), query);
+                } else {
+                    log.warn("Real-time collection failed for: {}", query);
+                }
+            } catch (Exception e) {
+                log.error("Error during search collection for: {}", query, e);
+            }
+        }
+
+        List<SubredditDto> results = existingResults.stream()
                 .map(subredditMapper::toDto)
                 .collect(Collectors.toList());
+
+        log.info("Returning {} search results for query: {}", results.size(), query);
+        return results;
     }
 
     public List<String> getAutocompleteSuggestions(String query) {

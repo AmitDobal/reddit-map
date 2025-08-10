@@ -2,6 +2,8 @@ package com.zeref.mapofreddit.map.controller;
 
 import com.zeref.mapofreddit.api.docs.MapApiDocs;
 import com.zeref.mapofreddit.common.dto.ApiResponseDto;
+import com.zeref.mapofreddit.map.dto.MapDataDto;
+import com.zeref.mapofreddit.map.service.MapDataService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
@@ -13,12 +15,13 @@ import org.springframework.web.bind.annotation.*;
 @RequiredArgsConstructor
 public class MapController implements MapApiDocs {
 
+    private final MapDataService mapDataService;
+
     @Override
     @GetMapping("/full")
     public ResponseEntity<ApiResponseDto<Object>> getFullMapData() {
         log.info("Getting full map data");
-        // TODO: Implement map data service
-        Object mapData = new Object(); // Placeholder
+        MapDataDto mapData = mapDataService.generateFullMapData();
         return ResponseEntity.ok(ApiResponseDto.success(mapData));
     }
 
@@ -26,18 +29,16 @@ public class MapController implements MapApiDocs {
     @GetMapping("/clusters")
     public ResponseEntity<ApiResponseDto<Object>> getSubredditClusters() {
         log.info("Getting subreddit clusters");
-        // TODO: Implement clustering service
-        Object clusters = new Object(); // Placeholder
-        return ResponseEntity.ok(ApiResponseDto.success(clusters));
+        MapDataDto mapData = mapDataService.generateFullMapData();
+        return ResponseEntity.ok(ApiResponseDto.success(mapData.getClusters()));
     }
 
     @Override
     @GetMapping("/positions")
     public ResponseEntity<ApiResponseDto<Object>> getMapPositions() {
         log.info("Getting map positions");
-        // TODO: Implement positioning service
-        Object positions = new Object(); // Placeholder
-        return ResponseEntity.ok(ApiResponseDto.success(positions));
+        MapDataDto mapData = mapDataService.generateFullMapData();
+        return ResponseEntity.ok(ApiResponseDto.success(mapData.getNodes()));
     }
 
     @Override
@@ -47,5 +48,16 @@ public class MapController implements MapApiDocs {
         // TODO: Implement analytics service
         Object trending = new Object(); // Placeholder
         return ResponseEntity.ok(ApiResponseDto.success(trending));
+    }
+
+    @GetMapping("/subreddit/{name}")
+    public ResponseEntity<ApiResponseDto<Object>> getSubredditMapData(
+            @PathVariable String name,
+            @RequestParam(defaultValue = "20") Integer limit,
+            @RequestParam(defaultValue = "0.01") Float minSimilarity) {
+        log.info("Getting map data for subreddit: {} with limit: {} and min similarity: {}",
+                name, limit, minSimilarity);
+        MapDataDto mapData = mapDataService.generateSubredditMapData(name, limit, minSimilarity);
+        return ResponseEntity.ok(ApiResponseDto.success(mapData));
     }
 }
