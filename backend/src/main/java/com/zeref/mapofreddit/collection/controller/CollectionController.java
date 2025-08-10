@@ -14,6 +14,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 
 @Slf4j
 @RestController
@@ -61,18 +62,20 @@ public class CollectionController implements CollectionApiDocs {
     }
 
     @PostMapping("/comprehensive")
-    public ResponseEntity<ApiResponseDto<Object>> startComprehensiveCollection() {
-        log.info("Starting comprehensive data collection");
-        Map<String, Object> results = comprehensiveDataCollectionService.collectPopularSubredditsInBatches(10);
-        return ResponseEntity.ok(ApiResponseDto.success(results));
+    public ResponseEntity<ApiResponseDto<CompletableFuture<Map<String, Object>>>> startComprehensiveCollection() {
+        log.info("Starting async comprehensive data collection");
+        CompletableFuture<Map<String, Object>> future = comprehensiveDataCollectionService
+                .collectPopularSubredditsInBatchesAsync(10);
+        return ResponseEntity.ok(ApiResponseDto.success(future));
     }
 
     @PostMapping("/comprehensive/batch/{batchSize}")
-    public ResponseEntity<ApiResponseDto<Object>> startComprehensiveCollectionWithBatchSize(
+    public ResponseEntity<ApiResponseDto<CompletableFuture<Map<String, Object>>>> startComprehensiveCollectionWithBatchSize(
             @PathVariable int batchSize) {
-        log.info("Starting comprehensive data collection with batch size: {}", batchSize);
-        Map<String, Object> results = comprehensiveDataCollectionService.collectPopularSubredditsInBatches(batchSize);
-        return ResponseEntity.ok(ApiResponseDto.success(results));
+        log.info("Starting async comprehensive data collection with batch size: {}", batchSize);
+        CompletableFuture<Map<String, Object>> future = comprehensiveDataCollectionService
+                .collectPopularSubredditsInBatchesAsync(batchSize);
+        return ResponseEntity.ok(ApiResponseDto.success(future));
     }
 
     @GetMapping("/statistics")

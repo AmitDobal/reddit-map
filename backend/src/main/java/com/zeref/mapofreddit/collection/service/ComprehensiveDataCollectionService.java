@@ -1,5 +1,6 @@
 package com.zeref.mapofreddit.collection.service;
 
+import com.zeref.mapofreddit.collection.data.SubredditData;
 import com.zeref.mapofreddit.collection.dto.CollectionRequestDto;
 import com.zeref.mapofreddit.collection.dto.CollectionResponseDto;
 import com.zeref.mapofreddit.collection.strategy.DataCollectionStrategy;
@@ -7,6 +8,7 @@ import com.zeref.mapofreddit.subreddit.entity.SubredditEntity;
 import com.zeref.mapofreddit.subreddit.repository.SubredditRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -14,7 +16,9 @@ import java.time.LocalDateTime;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 @Slf4j
 @Service
@@ -206,131 +210,119 @@ public class ComprehensiveDataCollectionService {
     }
 
     /**
-     * Get popular subreddits for comprehensive collection
-     */
-    public List<String> getPopularSubredditsForCollection() {
-         return Arrays.asList(
-                // Programming & Technology
-                 "javascript", "python");
-    }
-//        return Arrays.asList(
-//                // Programming & Technology
-//                "programming", "javascript", "python", "java", "webdev", "reactjs", "vuejs", "angular", "nodejs",
-//                "golang", "rust", "cpp", "csharp", "php", "ruby", "swift", "kotlin", "scala", "r", "matlab",
-//                "sql", "docker", "kubernetes", "aws", "azure", "gcp", "devops", "git", "linux", "windows",
-//
-//                // Technology & Science
-//                "technology", "science", "space", "physics", "chemistry", "biology", "math", "engineering",
-//                "robotics", "ai", "machinelearning", "datascience", "cybersecurity", "privacy",
-//                "cryptocurrency", "blockchain", "bitcoin", "ethereum", "teslamotors", "spacex", "nasa",
-//
-//                // Entertainment
-//                "movies", "television", "music", "books", "anime", "manga", "netflix", "disneyplus", "hbo",
-//                "marvel", "dc", "starwars", "startrek", "gameofthrones", "breakingbad", "strangerthings",
-//                "rickandmorty", "southpark", "simpsons",
-//
-//                // News & Politics
-//                "news", "worldnews", "politics", "europe", "canada", "australia", "ukpolitics", "economics",
-//                "business", "finance", "investing", "wallstreetbets", "stocks", "elonmusk", "tesla",
-//
-//                // Lifestyle
-//                "fitness", "running", "weightlifting", "yoga", "cycling", "swimming", "food", "cooking",
-//                "recipes", "baking", "grilling", "vegetarian", "vegan", "travel", "backpacking",
-//                "digitalnomad", "solotravel", "photography", "art", "design", "architecture", "fashion",
-//
-//                // Gaming
-//                "gaming", "pcgaming", "ps5", "xboxone", "nintendo", "steam", "epicgames", "minecraft",
-//                "fortnite", "valorant", "csgo", "dota2", "leagueoflegends", "overwatch", "apexlegends",
-//                "pubg", "cod", "fifa", "nba2k", "rocketleague", "stardewvalley", "terraria", "factorio",
-//
-//                // Education
-//                "learnprogramming", "learnpython", "learnjavascript", "learnjava", "history", "philosophy",
-//                "psychology", "sociology", "literature", "writing", "languagelearning", "esl", "college",
-//                "university", "gradschool", "phd", "academia");
-//    }
-        /*return Arrays.asList(
-                // Programming & Technology
-                "programming", "javascript", "python", "java", "webdev", "reactjs", "vuejs", "angular", "nodejs",
-                "golang", "rust", "cpp", "csharp", "php", "ruby", "swift", "kotlin", "scala", "r", "matlab",
-                "sql", "docker", "kubernetes", "aws", "azure", "gcp", "devops", "git", "linux", "windows",
-
-                // Gaming
-                "gaming", "pcgaming", "ps5", "xboxone", "nintendo", "steam", "epicgames", "minecraft",
-                "fortnite", "valorant", "csgo", "dota2", "leagueoflegends", "overwatch", "apexlegends",
-                "pubg", "cod", "fifa", "nba2k", "rocketleague", "stardewvalley", "terraria", "factorio",
-
-                // Technology & Science
-                "technology", "science", "space", "physics", "chemistry", "biology", "math", "engineering",
-                "robotics", "ai", "machinelearning", "datascience", "cybersecurity", "privacy",
-                "cryptocurrency", "blockchain", "bitcoin", "ethereum", "teslamotors", "spacex", "nasa",
-
-                // Entertainment
-                "movies", "television", "music", "books", "anime", "manga", "netflix", "disneyplus", "hbo",
-                "marvel", "dc", "starwars", "startrek", "gameofthrones", "breakingbad", "strangerthings",
-                "rickandmorty", "southpark", "simpsons",
-
-                // News & Politics
-                "news", "worldnews", "politics", "europe", "canada", "australia", "ukpolitics", "economics",
-                "business", "finance", "investing", "wallstreetbets", "stocks", "elonmusk", "tesla",
-
-                // Lifestyle
-                "fitness", "running", "weightlifting", "yoga", "cycling", "swimming", "food", "cooking",
-                "recipes", "baking", "grilling", "vegetarian", "vegan", "travel", "backpacking",
-                "digitalnomad", "solotravel", "photography", "art", "design", "architecture", "fashion",
-
-                // Education
-                "learnprogramming", "learnpython", "learnjavascript", "learnjava", "history", "philosophy",
-                "psychology", "sociology", "literature", "writing", "languagelearning", "esl", "college",
-                "university", "gradschool", "phd", "academia");
-    }*/
-
-    /**
      * Collect data for popular subreddits in batches
      */
-    public Map<String, Object> collectPopularSubredditsInBatches(int batchSize) {
-        List<String> popularSubreddits = getPopularSubredditsForCollection();
-        log.info("Starting batch collection for {} popular subreddits", popularSubreddits.size());
+    public CompletableFuture<Map<String, Object>> collectPopularSubredditsInBatchesAsync(int batchSize) {
+        List<String> popularSubreddits = SubredditData.getPopularSubredditsForCollection();
+        log.info("Starting async batch collection for {} popular subreddits", popularSubreddits.size());
 
         Map<String, Object> overallResults = new HashMap<>();
         overallResults.put("totalSubreddits", popularSubreddits.size());
         overallResults.put("batches", new ArrayList<>());
         overallResults.put("startTime", LocalDateTime.now());
 
-        int totalSuccessful = 0;
-        int totalFailed = 0;
+        // Create batches
+        List<List<String>> batches = createBatches(popularSubreddits, batchSize);
 
-        // Process in batches
-        for (int i = 0; i < popularSubreddits.size(); i += batchSize) {
-            int endIndex = Math.min(i + batchSize, popularSubreddits.size());
-            List<String> batch = popularSubreddits.subList(i, endIndex);
+        // Process batches asynchronously with true parallel execution
+        List<CompletableFuture<Map<String, Object>>> batchFutures = IntStream.range(0, batches.size())
+                .parallel() // Enable parallel processing
+                .mapToObj(i -> {
+                    List<String> batch = batches.get(i);
+                    return processBatchAsync(batch, i + 1, batches.size());
+                })
+                .collect(Collectors.toList());
 
-            log.info("Processing batch {}/{}: {} subreddits",
-                    (i / batchSize) + 1, (popularSubreddits.size() + batchSize - 1) / batchSize, batch.size());
+        // Wait for all batches to complete and aggregate results
+        return CompletableFuture.allOf(batchFutures.toArray(new CompletableFuture[0]))
+                .thenApply(v -> {
+                    int totalSuccessful = 0;
+                    int totalFailed = 0;
 
+                    for (CompletableFuture<Map<String, Object>> future : batchFutures) {
+                        try {
+                            Map<String, Object> batchResults = future.get();
+                            totalSuccessful += (Integer) batchResults.get("successfulCollections");
+                            totalFailed += (Integer) batchResults.get("failedCollections");
+                            ((List<Object>) overallResults.get("batches")).add(batchResults);
+                        } catch (Exception e) {
+                            log.error("Error processing batch: {}", e.getMessage(), e);
+                            totalFailed++;
+                        }
+                    }
+
+                    overallResults.put("endTime", LocalDateTime.now());
+                    overallResults.put("totalSuccessful", totalSuccessful);
+                    overallResults.put("totalFailed", totalFailed);
+                    overallResults.put("finalStatistics", dataProcessingService.getDataStatistics());
+
+                    log.info("Async batch collection completed. Total Success: {}, Total Failed: {}",
+                            totalSuccessful, totalFailed);
+
+                    return overallResults;
+                });
+    }
+
+    /**
+     * Collect data from popular subreddits in batches (synchronous version for
+     * backward compatibility)
+     */
+    public Map<String, Object> collectPopularSubredditsInBatches(int batchSize) {
+        try {
+            return collectPopularSubredditsInBatchesAsync(batchSize).get();
+        } catch (Exception e) {
+            log.error("Error in batch collection: {}", e.getMessage(), e);
+            Map<String, Object> errorResult = new HashMap<>();
+            errorResult.put("error", e.getMessage());
+            errorResult.put("totalSuccessful", 0);
+            errorResult.put("totalFailed", 1);
+            return errorResult;
+        }
+    }
+
+    /**
+     * Create batches from a list
+     */
+    private List<List<String>> createBatches(List<String> items, int batchSize) {
+        List<List<String>> batches = new ArrayList<>();
+        for (int i = 0; i < items.size(); i += batchSize) {
+            int endIndex = Math.min(i + batchSize, items.size());
+            batches.add(items.subList(i, endIndex));
+        }
+        return batches;
+    }
+
+    /**
+     * Process a single batch asynchronously
+     */
+    @Async
+    public CompletableFuture<Map<String, Object>> processBatchAsync(List<String> batch, int batchNumber,
+            int totalBatches) {
+        log.info("Processing async batch {}/{}: {} subreddits", batchNumber, totalBatches, batch.size());
+
+        try {
             Map<String, Object> batchResults = collectComprehensiveData(batch);
 
-            totalSuccessful += (Integer) batchResults.get("successfulCollections");
-            totalFailed += (Integer) batchResults.get("failedCollections");
+            // Add rate limiting delay asynchronously
+            return CompletableFuture.supplyAsync(() -> {
+                try {
+                    Thread.sleep(5000); // Rate limiting delay
+                    log.info("Completed async batch {}/{}", batchNumber, totalBatches);
+                    return batchResults;
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new RuntimeException(e);
+                }
+            });
 
-            ((List<Object>) overallResults.get("batches")).add(batchResults);
-
-            // Wait between batches to avoid rate limiting
-            try {
-                Thread.sleep(5000);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                break;
-            }
+        } catch (Exception e) {
+            log.error("Error processing async batch {}/{}: {}", batchNumber, totalBatches, e.getMessage(), e);
+            Map<String, Object> errorResult = new HashMap<>();
+            errorResult.put("successfulCollections", 0);
+            errorResult.put("failedCollections", batch.size());
+            errorResult.put("error", e.getMessage());
+            return CompletableFuture.completedFuture(errorResult);
         }
-
-        overallResults.put("endTime", LocalDateTime.now());
-        overallResults.put("totalSuccessful", totalSuccessful);
-        overallResults.put("totalFailed", totalFailed);
-        overallResults.put("finalStatistics", dataProcessingService.getDataStatistics());
-
-        log.info("Batch collection completed. Total Success: {}, Total Failed: {}", totalSuccessful, totalFailed);
-
-        return overallResults;
     }
 
     /**
