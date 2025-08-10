@@ -165,6 +165,11 @@ public class ComprehensiveDataCollectionService {
             // Convert response to data structure for processing
             Map<String, Object> collectedData = convertResponseToProcessingData(subreddit, response);
 
+            // Update subreddit information (including subscriber count)
+            if (response.getRawData() != null) {
+                dataProcessingService.updateSubredditInfo(subreddit, response.getRawData());
+            }
+
             // Process user-subreddit relationships
             dataProcessingService.processUserSubredditRelationships(subreddit, collectedData);
 

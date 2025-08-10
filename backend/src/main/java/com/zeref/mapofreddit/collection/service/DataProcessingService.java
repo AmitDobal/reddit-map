@@ -22,6 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 @Slf4j
 @Service
@@ -96,75 +97,20 @@ public class DataProcessingService {
     }
 
     /**
-     * Extract usernames from collected data
+     * Extract usernames from collected data using functional approach
      */
     private Set<String> extractUsernamesFromData(Map<String, Object> collectedData) {
         Set<String> usernames = new HashSet<>();
 
         try {
-            // Extract from comments
-            if (collectedData.containsKey("comments")) {
-                Object commentsObj = collectedData.get("comments");
-                if (commentsObj instanceof CommentsResponseDto) {
-                    CommentsResponseDto commentsResponse = (CommentsResponseDto) commentsObj;
-                    if (commentsResponse.getComments() != null) {
-                        for (CommentDto comment : commentsResponse.getComments()) {
-                            String author = comment.getAuthor();
-                            if (author != null && !author.isEmpty()) {
-                                usernames.add(author);
-                            }
-                        }
-                    }
-                } else if (commentsObj instanceof List) {
-                    // Fallback for old format
-                    List<Map<String, Object>> comments = (List<Map<String, Object>>) commentsObj;
-                    for (Map<String, Object> comment : comments) {
-                        String author = (String) comment.get("author");
-                        if (author != null && !author.isEmpty()) {
-                            usernames.add(author);
-                        }
-                    }
-                }
-            }
+            // Extract usernames from comments
+            extractUsernamesFromComments(collectedData, usernames);
 
-            // Extract from posts
-            if (collectedData.containsKey("posts")) {
-                Object postsObj = collectedData.get("posts");
-                if (postsObj instanceof PostsResponseDto) {
-                    PostsResponseDto postsResponse = (PostsResponseDto) postsObj;
-                    if (postsResponse.getPosts() != null) {
-                        for (PostDto post : postsResponse.getPosts()) {
-                            String author = post.getAuthor();
-                            if (author != null && !author.isEmpty()) {
-                                usernames.add(author);
-                            }
-                        }
-                    }
-                } else if (postsObj instanceof List) {
-                    // Fallback for old format
-                    List<Map<String, Object>> posts = (List<Map<String, Object>>) postsObj;
-                    for (Map<String, Object> post : posts) {
-                        String author = (String) post.get("author");
-                        if (author != null && !author.isEmpty()) {
-                            usernames.add(author);
-                        }
-                    }
-                }
-            }
+            // Extract usernames from posts
+            extractUsernamesFromPosts(collectedData, usernames);
 
-            // Extract from submissions (fallback for old format)
-            if (collectedData.containsKey("submissions")) {
-                Object submissionsObj = collectedData.get("submissions");
-                if (submissionsObj instanceof List) {
-                    List<Map<String, Object>> submissions = (List<Map<String, Object>>) submissionsObj;
-                    for (Map<String, Object> submission : submissions) {
-                        String author = (String) submission.get("author");
-                        if (author != null && !author.isEmpty()) {
-                            usernames.add(author);
-                        }
-                    }
-                }
-            }
+            // Extract usernames from submissions (fallback for old format)
+            extractUsernamesFromSubmissions(collectedData, usernames);
 
         } catch (Exception e) {
             log.error("Error extracting usernames from collected data: {}", e.getMessage());
@@ -174,105 +120,204 @@ public class DataProcessingService {
     }
 
     /**
-     * Update activity counts for a user-subreddit relationship
+     * Extract usernames from comments using functional approach
+     */
+    private void extractUsernamesFromComments(Map<String, Object> collectedData, Set<String> usernames) {
+        Optional.ofNullable(collectedData.get("comments"))
+                .ifPresent(commentsObj -> {
+                    if (commentsObj instanceof CommentsResponseDto) {
+                        Optional.ofNullable(((CommentsResponseDto) commentsObj).getComments())
+                                .ifPresent(comments -> comments.stream()
+                                        .map(CommentDto::getAuthor)
+                                        .filter(author -> author != null && !author.isEmpty())
+                                        .forEach(usernames::add));
+                    } else if (commentsObj instanceof List) {
+                        ((List<Map<String, Object>>) commentsObj).stream()
+                                .map(comment -> (String) comment.get("author"))
+                                .filter(author -> author != null && !author.isEmpty())
+                                .forEach(usernames::add);
+                    }
+                });
+    }
+
+    /**
+     * Extract usernames from posts using functional approach
+     */
+    private void extractUsernamesFromPosts(Map<String, Object> collectedData, Set<String> usernames) {
+        Optional.ofNullable(collectedData.get("posts"))
+                .ifPresent(postsObj -> {
+                    if (postsObj instanceof PostsResponseDto) {
+                        Optional.ofNullable(((PostsResponseDto) postsObj).getPosts())
+                                .ifPresent(posts -> posts.stream()
+                                        .map(PostDto::getAuthor)
+                                        .filter(author -> author != null && !author.isEmpty())
+                                        .forEach(usernames::add));
+                    } else if (postsObj instanceof List) {
+                        ((List<Map<String, Object>>) postsObj).stream()
+                                .map(post -> (String) post.get("author"))
+                                .filter(author -> author != null && !author.isEmpty())
+                                .forEach(usernames::add);
+                    }
+                });
+    }
+
+    /**
+     * Extract usernames from submissions using functional approach
+     */
+    private void extractUsernamesFromSubmissions(Map<String, Object> collectedData, Set<String> usernames) {
+        Optional.ofNullable(collectedData.get("submissions"))
+                .filter(List.class::isInstance)
+                .map(submissions -> (List<Map<String, Object>>) submissions)
+                .ifPresent(submissions -> submissions.stream()
+                        .map(submission -> (String) submission.get("author"))
+                        .filter(author -> author != null && !author.isEmpty())
+                        .forEach(usernames::add));
+    }
+
+    /**
+     * Update activity counts for a user-subreddit relationship using functional
+     * approach
      */
     private void updateActivityCounts(UserSubredditActivityEntity activity, String username, String subredditName,
             Map<String, Object> collectedData) {
-        int commentCount = 0;
-        int postCount = 0;
-        int totalScore = 0;
-
         try {
-            // Count comments
-            if (collectedData.containsKey("comments")) {
-                Object commentsObj = collectedData.get("comments");
-                if (commentsObj instanceof CommentsResponseDto) {
-                    CommentsResponseDto commentsResponse = (CommentsResponseDto) commentsObj;
-                    if (commentsResponse.getComments() != null) {
-                        for (CommentDto comment : commentsResponse.getComments()) {
-                            String author = comment.getAuthor();
-                            if (username.equals(author)) {
-                                commentCount++;
-                                Integer score = comment.getScore();
-                                if (score != null) {
-                                    totalScore += score;
-                                }
-                            }
-                        }
-                    }
-                } else if (commentsObj instanceof List) {
-                    // Fallback for old format
-                    List<Map<String, Object>> comments = (List<Map<String, Object>>) commentsObj;
-                    for (Map<String, Object> comment : comments) {
-                        String author = (String) comment.get("author");
-                        if (username.equals(author)) {
-                            commentCount++;
-                            Object score = comment.get("score");
-                            if (score instanceof Number) {
-                                totalScore += ((Number) score).intValue();
-                            }
-                        }
-                    }
-                }
-            }
+            ActivityCounts counts = new ActivityCounts();
 
-            // Count posts
-            if (collectedData.containsKey("posts")) {
-                Object postsObj = collectedData.get("posts");
-                if (postsObj instanceof PostsResponseDto) {
-                    PostsResponseDto postsResponse = (PostsResponseDto) postsObj;
-                    if (postsResponse.getPosts() != null) {
-                        for (PostDto post : postsResponse.getPosts()) {
-                            String author = post.getAuthor();
-                            if (username.equals(author)) {
-                                postCount++;
-                                Integer score = post.getScore();
-                                if (score != null) {
-                                    totalScore += score;
-                                }
-                            }
-                        }
-                    }
-                } else if (postsObj instanceof List) {
-                    // Fallback for old format
-                    List<Map<String, Object>> posts = (List<Map<String, Object>>) postsObj;
-                    for (Map<String, Object> post : posts) {
-                        String author = (String) post.get("author");
-                        if (username.equals(author)) {
-                            postCount++;
-                            Object score = post.get("score");
-                            if (score instanceof Number) {
-                                totalScore += ((Number) score).intValue();
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Count submissions
-            if (collectedData.containsKey("submissions")) {
-                List<Map<String, Object>> submissions = (List<Map<String, Object>>) collectedData.get("submissions");
-                for (Map<String, Object> submission : submissions) {
-                    String author = (String) submission.get("author");
-                    if (username.equals(author)) {
-                        postCount++;
-                        Object score = submission.get("score");
-                        if (score instanceof Number) {
-                            totalScore += ((Number) score).intValue();
-                        }
-                    }
-                }
-            }
+            // Count comments and posts using functional approach
+            countUserActivity(collectedData, username, counts);
 
             // Update activity record
-            activity.setCommentCount(activity.getCommentCount() + commentCount);
-            activity.setPostCount(activity.getPostCount() + postCount);
-            activity.setTotalScore(activity.getTotalScore() + totalScore);
+            activity.setCommentCount(activity.getCommentCount() + counts.getCommentCount());
+            activity.setPostCount(activity.getPostCount() + counts.getPostCount());
+            activity.setTotalScore(activity.getTotalScore() + counts.getTotalScore());
             activity.setLastActivity(LocalDateTime.now());
 
         } catch (Exception e) {
             log.error("Error updating activity counts for user {} in r/{}: {}", username, subredditName,
                     e.getMessage());
+        }
+    }
+
+    /**
+     * Count user activity from collected data using functional approach
+     */
+    private void countUserActivity(Map<String, Object> collectedData, String username, ActivityCounts counts) {
+        // Count comments
+        countCommentsForUser(collectedData, username, counts);
+
+        // Count posts
+        countPostsForUser(collectedData, username, counts);
+
+        // Count submissions (fallback for old format)
+        countSubmissionsForUser(collectedData, username, counts);
+    }
+
+    /**
+     * Count comments for specific user using functional approach
+     */
+    private void countCommentsForUser(Map<String, Object> collectedData, String username, ActivityCounts counts) {
+        Optional.ofNullable(collectedData.get("comments"))
+                .ifPresent(commentsObj -> {
+                    if (commentsObj instanceof CommentsResponseDto) {
+                        Optional.ofNullable(((CommentsResponseDto) commentsObj).getComments())
+                                .ifPresent(comments -> comments.stream()
+                                        .filter(comment -> username.equals(comment.getAuthor()))
+                                        .forEach(comment -> {
+                                            counts.incrementCommentCount();
+                                            Optional.ofNullable(comment.getScore())
+                                                    .ifPresent(counts::addToTotalScore);
+                                        }));
+                    } else if (commentsObj instanceof List) {
+                        ((List<Map<String, Object>>) commentsObj).stream()
+                                .filter(comment -> username.equals(comment.get("author")))
+                                .forEach(comment -> {
+                                    counts.incrementCommentCount();
+                                    Optional.ofNullable(comment.get("score"))
+                                            .filter(Number.class::isInstance)
+                                            .map(score -> ((Number) score).intValue())
+                                            .ifPresent(counts::addToTotalScore);
+                                });
+                    }
+                });
+    }
+
+    /**
+     * Count posts for specific user using functional approach
+     */
+    private void countPostsForUser(Map<String, Object> collectedData, String username, ActivityCounts counts) {
+        Optional.ofNullable(collectedData.get("posts"))
+                .ifPresent(postsObj -> {
+                    if (postsObj instanceof PostsResponseDto) {
+                        Optional.ofNullable(((PostsResponseDto) postsObj).getPosts())
+                                .ifPresent(posts -> posts.stream()
+                                        .filter(post -> username.equals(post.getAuthor()))
+                                        .forEach(post -> {
+                                            counts.incrementPostCount();
+                                            Optional.ofNullable(post.getScore())
+                                                    .ifPresent(counts::addToTotalScore);
+                                        }));
+                    } else if (postsObj instanceof List) {
+                        ((List<Map<String, Object>>) postsObj).stream()
+                                .filter(post -> username.equals(post.get("author")))
+                                .forEach(post -> {
+                                    counts.incrementPostCount();
+                                    Optional.ofNullable(post.get("score"))
+                                            .filter(Number.class::isInstance)
+                                            .map(score -> ((Number) score).intValue())
+                                            .ifPresent(counts::addToTotalScore);
+                                });
+                    }
+                });
+    }
+
+    /**
+     * Count submissions for specific user using functional approach
+     */
+    private void countSubmissionsForUser(Map<String, Object> collectedData, String username, ActivityCounts counts) {
+        Optional.ofNullable(collectedData.get("submissions"))
+                .filter(List.class::isInstance)
+                .map(submissions -> (List<Map<String, Object>>) submissions)
+                .ifPresent(submissions -> submissions.stream()
+                        .filter(submission -> username.equals(submission.get("author")))
+                        .forEach(submission -> {
+                            counts.incrementPostCount();
+                            Optional.ofNullable(submission.get("score"))
+                                    .filter(Number.class::isInstance)
+                                    .map(score -> ((Number) score).intValue())
+                                    .ifPresent(counts::addToTotalScore);
+                        }));
+    }
+
+    /**
+     * Helper class to track activity counts
+     */
+    private static class ActivityCounts {
+        private int commentCount = 0;
+        private int postCount = 0;
+        private int totalScore = 0;
+
+        public void incrementCommentCount() {
+            commentCount++;
+        }
+
+        public void incrementPostCount() {
+            postCount++;
+        }
+
+        public void addToTotalScore(int score) {
+            totalScore += score;
+        }
+
+        public int getCommentCount() {
+            return commentCount;
+        }
+
+        public int getPostCount() {
+            return postCount;
+        }
+
+        public int getTotalScore() {
+            return totalScore;
         }
     }
 
@@ -303,30 +348,23 @@ public class DataProcessingService {
             SubredditEntity subreddit = subredditRepository.findByName(subredditName)
                     .orElseGet(() -> ensureSubredditExists(subredditName));
 
-            // Update subscriber count if available
-            if (subredditInfo.containsKey("users")) {
-                Object subscribers = subredditInfo.get("users");
-                if (subscribers instanceof Number) {
-                    subreddit.setSubscribers(((Number) subscribers).intValue());
-                    log.info("Updated r/{} subscribers to: {}", subredditName, subscribers);
-                }
-            }
+            // Extract subscriber count using functional approach
+            Integer subscriberCount = extractSubscriberCount(subredditInfo, subredditName);
 
-            // Update display name if available
-            if (subredditInfo.containsKey("display_name")) {
-                String displayName = (String) subredditInfo.get("display_name");
-                if (displayName != null && !displayName.isEmpty()) {
-                    subreddit.setDisplayName(displayName);
-                }
-            }
+            // Update subscriber count if found
+            Optional.ofNullable(subscriberCount)
+                    .filter(count -> count > 0)
+                    .ifPresentOrElse(
+                            count -> {
+                                subreddit.setSubscribers(count);
+                                log.info("Updated r/{} subscribers to: {}", subredditName, count);
+                            },
+                            () -> log.warn("No valid subscriber count found for r/{} in data: {}",
+                                    subredditName, subredditInfo.keySet()));
 
-            // Update description if available
-            if (subredditInfo.containsKey("description")) {
-                String description = (String) subredditInfo.get("description");
-                if (description != null && !description.isEmpty()) {
-                    subreddit.setDescription(description);
-                }
-            }
+            // Update display name and description using functional approach
+            updateSubredditField(subredditInfo, "display_name", subreddit::setDisplayName);
+            updateSubredditField(subredditInfo, "description", subreddit::setDescription);
 
             subreddit.setLastUpdated(LocalDateTime.now());
             subredditRepository.save(subreddit);
@@ -334,6 +372,56 @@ public class DataProcessingService {
         } catch (Exception e) {
             log.error("Error updating subreddit info for r/{}: {}", subredditName, e.getMessage(), e);
         }
+    }
+
+    /**
+     * Extract subscriber count from multiple possible sources using functional
+     * approach
+     */
+    private Integer extractSubscriberCount(Map<String, Object> subredditInfo, String subredditName) {
+        return Stream.of(
+                extractNumberFromKey(subredditInfo, "actualSubscribers", "actualSubscribers"),
+                extractNumberFromKey(subredditInfo, "users", "users"),
+                extractNumberFromNestedMap(subredditInfo, "subredditInfo", "subscribers", "subredditInfo.subscribers"))
+                .filter(Optional::isPresent)
+                .map(Optional::get)
+                .findFirst()
+                .orElse(null);
+    }
+
+    /**
+     * Extract number from a specific key in the map
+     */
+    private Optional<Integer> extractNumberFromKey(Map<String, Object> data, String key, String logPrefix) {
+        return Optional.ofNullable(data.get(key))
+                .filter(Number.class::isInstance)
+                .map(value -> {
+                    Integer result = ((Number) value).intValue();
+                    log.info("Found {} for r/{}: {}", logPrefix, data.get("subreddit"), result);
+                    return result;
+                });
+    }
+
+    /**
+     * Extract number from a nested map structure
+     */
+    private Optional<Integer> extractNumberFromNestedMap(Map<String, Object> data, String outerKey,
+            String innerKey, String logPrefix) {
+        return Optional.ofNullable(data.get(outerKey))
+                .filter(Map.class::isInstance)
+                .map(value -> (Map<String, Object>) value)
+                .flatMap(nestedMap -> extractNumberFromKey(nestedMap, innerKey, logPrefix));
+    }
+
+    /**
+     * Update subreddit field if value is present and valid
+     */
+    private void updateSubredditField(Map<String, Object> data, String key,
+            java.util.function.Consumer<String> setter) {
+        Optional.ofNullable(data.get(key))
+                .map(Object::toString)
+                .filter(value -> !value.isEmpty())
+                .ifPresent(setter);
     }
 
     /**
