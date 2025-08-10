@@ -41,13 +41,13 @@ class SearchService {
     if (!forceRefresh && this.isCacheValid(cacheKey)) {
       const cached = this.getCache(cacheKey);
       if (cached) {
-        console.log(`📦 Using cached search results for "${trimmedQuery}"`);
+        // console.log(`📦 Using cached search results for "${trimmedQuery}"`);
         return cached;
       }
     }
 
     try {
-      console.log(`🔍 Searching for "${trimmedQuery}"`);
+      // console.log(`🔍 Searching for "${trimmedQuery}"`);
       const results = await apiClient.searchSubreddits(trimmedQuery);
       this.setCache(cacheKey, results);
       return results;
@@ -86,7 +86,7 @@ class SearchService {
     }
 
     try {
-      console.log(`🔍 Getting autocomplete for "${trimmedQuery}"`);
+      // console.log(`🔍 Getting autocomplete for "${trimmedQuery}"`);
       return await apiClient.getAutocompleteSuggestions(trimmedQuery);
     } catch (error) {
       console.error(`Autocomplete failed for "${trimmedQuery}":`, error);
@@ -97,13 +97,13 @@ class SearchService {
 
   clearSearchCache(): void {
     this.searchCache.clear();
-    console.log("🗑️ Search cache cleared");
+    // console.log("🗑️ Search cache cleared");
   }
 
   clearSearchCacheForQuery(query: string): void {
     const cacheKey = this.getCacheKey(query);
     this.searchCache.delete(cacheKey);
-    console.log(`🗑️ Search cache cleared for "${query}"`);
+    // console.log(`🗑️ Search cache cleared for "${query}"`);
   }
 
   getSearchCacheStats(): { size: number; queries: string[] } {
@@ -128,7 +128,7 @@ class SearchService {
       "politics",
     ];
 
-    console.log("🚀 Preloading common searches...");
+    // console.log("🚀 Preloading common searches...");
 
     const preloadPromises = commonSearches.map(async (query) => {
       try {
@@ -139,7 +139,7 @@ class SearchService {
     });
 
     await Promise.allSettled(preloadPromises);
-    console.log("✅ Common searches preloaded");
+    // console.log("✅ Common searches preloaded");
   }
 }
 

@@ -24,6 +24,8 @@ interface SimulationNode extends SubredditNode {
   y?: number;
   vx?: number;
   vy?: number;
+  fx?: number | null;
+  fy?: number | null;
 }
 
 interface RedditMapProps {
@@ -40,6 +42,10 @@ export function RedditMap({
   selectedNode,
 }: RedditMapProps) {
   const svgRef = useRef<SVGSVGElement>(null);
+  const simulationRef = useRef<d3.Simulation<
+    SimulationNode,
+    SubredditEdge
+  > | null>(null);
   const [showLabels, setShowLabels] = useState(false);
   const [minSubscribers, setMinSubscribers] = useState(1000);
   const [showFilters, setShowFilters] = useState(false);
@@ -96,118 +102,116 @@ export function RedditMap({
   useEffect(() => {
     if (!data || !svgRef.current) return;
 
+    console.log("RedditMap useEffect triggered with:", {
+      minSubscribers,
+      totalNodes: data.nodes.length,
+      showLabels,
+      selectedCluster,
+    });
+
     const svg = d3.select(svgRef.current);
     const container = svgRef.current.parentElement;
     const width = container?.clientWidth || 800;
     const height = 600;
 
-    // Clear previous content
-    svg.selectAll("*").remove();
+    // Check if this is the first render
+    const isFirstRender = svg.select("g").empty();
 
-    // Filter nodes based on subscriber count
+    if (isFirstRender) {
+      // Clear previous content only on first render
+      svg.selectAll("*").remove();
+
+      // Create main group for zoom
+      const g = svg.append("g");
+
+      // Create zoom behavior with proper error handling
+      const zoomBehavior = d3
+        .zoom()
+        .scaleExtent([0.1, 8])
+        .on("zoom", (event) => {
+          // Ensure transform values are valid numbers
+          const transform = event.transform;
+          if (isNaN(transform.x) || isNaN(transform.y) || isNaN(transform.k)) {
+            console.warn("Invalid transform values detected:", transform);
+            return;
+          }
+          g.attr(
+            "transform",
+            `translate(${transform.x},${transform.y}) scale(${transform.k})`
+          );
+        });
+
+      // Apply zoom behavior to SVG
+      svg.call(zoomBehavior as any);
+
+      // Create groups for edges, nodes, and labels
+      g.append("g").attr("class", "edges");
+      g.append("g").attr("class", "nodes");
+      g.append("g").attr("class", "labels");
+
+      // Create initial force simulation
+      const simulation = d3
+        .forceSimulation<SimulationNode, SubredditEdge>([])
+        .force("charge", d3.forceManyBody().strength(-600))
+        .force("center", d3.forceCenter(width / 2, height / 2))
+        .force(
+          "collision",
+          d3.forceCollide<SimulationNode>().radius((d) => (d.size || 10) + 15)
+        )
+        .alphaDecay(0.02)
+        .velocityDecay(0.4);
+
+      simulationRef.current = simulation;
+    }
+
+    // Filter nodes based on subscriber count and selected cluster
     const filteredNodes = data.nodes.filter(
-      (node) => node.subscribers >= minSubscribers
+      (node) =>
+        node.subscribers >= minSubscribers &&
+        (selectedCluster === null || node.cluster === selectedCluster)
     );
+
+    console.log("Filtered nodes:", {
+      originalCount: data.nodes.length,
+      filteredCount: filteredNodes.length,
+      minSubscribers,
+      selectedCluster,
+    });
+
+    // Create a map of filtered node IDs for efficient lookup
+    const filteredNodeIds = new Set(filteredNodes.map((n) => n.id));
+
     const filteredEdges = data.edges.filter((edge) => {
-      const sourceExists = filteredNodes.some((n) => n.id === edge.source);
-      const targetExists = filteredNodes.some((n) => n.id === edge.target);
+      const sourceExists = filteredNodeIds.has(edge.source);
+      const targetExists = filteredNodeIds.has(edge.target);
       return sourceExists && targetExists;
     });
 
-    // Create zoom behavior
-    const zoomBehavior = d3
-      .zoom()
-      .scaleExtent([0.1, 8])
-      .on("zoom", (event) => {
-        g.attr("transform", event.transform);
-      });
+    console.log("Filtered edges:", {
+      originalCount: data.edges.length,
+      filteredCount: filteredEdges.length,
+      sampleEdges: filteredEdges.slice(0, 3).map((e) => ({
+        source: e.source,
+        target: e.target,
+        weight: e.weight,
+      })),
+    });
 
-    svg.call(
-      zoomBehavior as unknown as d3.ZoomBehavior<SVGSVGElement, unknown>
-    );
+    const g = svg.select("g");
+    const edgesGroup = g.select(".edges");
+    const nodesGroup = g.select(".nodes");
+    const labelsGroup = g.select(".labels");
 
-    // Create main group for zoom
-    const g = svg.append("g");
-
-    // Enhanced force simulation with better cluster separation
-    const simulation = d3
-      .forceSimulation(filteredNodes as SimulationNode[])
-      .force(
-        "link",
-        d3
-          .forceLink<SimulationNode, SubredditEdge>(filteredEdges)
-          .id((d) => d.id)
-          .distance((d) => {
-            // Dynamic distance based on edge weight and node sizes
-            const sourceNode =
-              typeof d.source === "string"
-                ? filteredNodes.find((n) => n.id === d.source)
-                : d.source;
-            const targetNode =
-              typeof d.target === "string"
-                ? filteredNodes.find((n) => n.id === d.target)
-                : d.target;
-            const sourceSize = sourceNode?.size || 10;
-            const targetSize = targetNode?.size || 10;
-            const baseDistance = 120; // Reduced for tighter clustering
-            const weightFactor = 1 - (d.weight || 0.5);
-            return baseDistance * weightFactor + (sourceSize + targetSize) * 2;
-          })
-          .strength(0.3) // Increased strength for better clustering
-      )
-      .force("charge", d3.forceManyBody().strength(-600)) // Reduced repulsion
-      .force("center", d3.forceCenter(width / 2, height / 2))
-      .force(
-        "collision",
-        d3.forceCollide<SimulationNode>().radius((d) => (d.size || 10) + 15)
-      )
-      // Add cluster force to group nodes by cluster
-      .force("cluster", (alpha: number) => {
-        const clusters = new Map<
-          number,
-          { x: number; y: number; count: number }
-        >();
-
-        // Calculate cluster centers
-        filteredNodes.forEach((node) => {
-          const cluster = clusters.get(node.cluster) || {
-            x: 0,
-            y: 0,
-            count: 0,
-          };
-          const simNode = node as SimulationNode;
-          cluster.x += simNode.x || 0;
-          cluster.y += simNode.y || 0;
-          cluster.count += 1;
-          clusters.set(node.cluster, cluster);
-        });
-
-        // Apply cluster force
-        filteredNodes.forEach((node) => {
-          const cluster = clusters.get(node.cluster);
-          if (cluster && cluster.count > 1) {
-            const clusterCenterX = cluster.x / cluster.count;
-            const clusterCenterY = cluster.y / cluster.count;
-            const simNode = node as SimulationNode;
-            const dx = clusterCenterX - (simNode.x || 0);
-            const dy = clusterCenterY - (simNode.y || 0);
-            const distance = Math.sqrt(dx * dx + dy * dy);
-
-            if (distance > 0) {
-              const force = alpha * 0.1; // Cluster attraction force
-              simNode.vx = (simNode.vx || 0) + (dx / distance) * force;
-              simNode.vy = (simNode.vy || 0) + (dy / distance) * force;
-            }
-          }
-        });
-      });
-
-    // Create edges with improved styling
-    const edges = g
-      .append("g")
-      .attr("class", "edges")
+    // Update edges using D3's enter/update/exit pattern
+    const edges = edgesGroup
       .selectAll("line")
-      .data(filteredEdges)
+      .data(filteredEdges, (d: any) => `${d.source}-${d.target}`);
+
+    // Remove edges that no longer exist
+    edges.exit().remove();
+
+    // Add new edges
+    const edgesEnter = edges
       .enter()
       .append("line")
       .attr("class", "edge")
@@ -216,31 +220,49 @@ export function RedditMap({
       .style("stroke-opacity", 0.4)
       .style("stroke-dasharray", (d) => (d.weight < 0.3 ? "5,5" : "none"));
 
-    // Create nodes with enhanced cluster styling
-    const nodes = g
-      .append("g")
-      .attr("class", "nodes")
+    // Update existing edges
+    edges
+      .merge(edgesEnter as any)
+      .style("stroke-width", (d) => Math.max(0.5, d.weight * 3))
+      .style("stroke-dasharray", (d) => (d.weight < 0.3 ? "5,5" : "none"));
+
+    // Update nodes using D3's enter/update/exit pattern
+    const nodes = nodesGroup
       .selectAll("circle")
-      .data(filteredNodes as SimulationNode[])
+      .data(filteredNodes as SimulationNode[], (d: any) => d.id);
+
+    // Remove nodes that no longer exist
+    nodes.exit().remove();
+
+    // Add new nodes
+    const nodesEnter = nodes
       .enter()
       .append("circle")
       .attr("class", "node")
       .attr("r", (d) => Math.min(Math.max(d.size || 10, 8), 25))
       .attr("fill", (d) => getClusterColor(d.cluster, data.clusters))
-      .attr("stroke", (d) => {
-        if (selectedNode?.id === d.id) return "#3b82f6";
-        if (selectedCluster === d.cluster) return "#10b981";
-        return "#fff";
-      })
-      .attr("stroke-width", (d) => {
-        if (selectedNode?.id === d.id) return 4;
-        if (selectedCluster === d.cluster) return 3;
-        return 2;
-      })
       .style("cursor", "pointer")
       .style("opacity", 0.8)
       .style("filter", "drop-shadow(0 2px 4px rgba(0,0,0,0.1))")
-      .style("filter", "drop-shadow(0 2px 4px rgba(0,0,0,0.1))")
+      .call(
+        d3
+          .drag<SVGCircleElement, SimulationNode>()
+          .on("start", (event, d) => {
+            if (!event.active)
+              simulationRef.current?.alphaTarget(0.3).restart();
+            d.fx = d.x;
+            d.fy = d.y;
+          })
+          .on("drag", (event, d) => {
+            d.fx = event.x;
+            d.fy = event.y;
+          })
+          .on("end", (event, d) => {
+            if (!event.active) simulationRef.current?.alphaTarget(0);
+            d.fx = null;
+            d.fy = null;
+          })
+      )
       .on("click", (event, d) => onNodeClick(d))
       .on("mouseover", function (event, d) {
         d3.select(this)
@@ -257,111 +279,247 @@ export function RedditMap({
         hideTooltip();
       });
 
-    // Create labels with conditional rendering
-    const labels = g
-      .append("g")
-      .attr("class", "labels")
+    // Update existing nodes
+    const nodesUpdate = nodes
+      .merge(nodesEnter as any)
+      .attr("r", (d) => Math.min(Math.max(d.size || 10, 8), 25))
+      .attr("fill", (d) => getClusterColor(d.cluster, data.clusters))
+      .attr("stroke", (d) => {
+        if (selectedNode?.id === d.id) return "#3b82f6";
+        if (selectedCluster === d.cluster) return "#10b981";
+        return "#fff";
+      })
+      .attr("stroke-width", (d) => {
+        if (selectedNode?.id === d.id) return 4;
+        if (selectedCluster === d.cluster) return 3;
+        return 2;
+      });
+
+    // Update labels using D3's enter/update/exit pattern
+    const labels = labelsGroup
       .selectAll("text")
-      .data(filteredNodes as SimulationNode[])
+      .data(filteredNodes as SimulationNode[], (d: any) => d.id);
+
+    // Remove labels that no longer exist
+    labels.exit().remove();
+
+    // Add new labels
+    const labelsEnter = labels
       .enter()
       .append("text")
       .attr("class", "label")
-      .text((d) => (showLabels ? d.name : ""))
+      .text((d) => d.name)
       .style("font-size", "11px")
       .style("font-weight", "600")
       .style("fill", "#374151")
       .style("pointer-events", "none")
       .style("text-anchor", "middle")
       .style("dominant-baseline", "middle")
-      .style("text-shadow", "0 1px 2px rgba(255,255,255,0.8)");
+      .style("text-shadow", "0 1px 2px rgba(255,255,255,0.8)")
+      .style("opacity", 0)
+      .style("transition", "opacity 0.2s ease-in-out");
 
-    // Update positions on simulation tick
-    simulation.on("tick", () => {
-      edges
-        .attr("x1", (d) => {
-          const source =
-            typeof d.source === "string"
-              ? filteredNodes.find((n) => n.id === d.source)
-              : d.source;
-          return (source as SimulationNode)?.x || 0;
-        })
-        .attr("y1", (d) => {
-          const source =
-            typeof d.source === "string"
-              ? filteredNodes.find((n) => n.id === d.source)
-              : d.source;
-          return (source as SimulationNode)?.y || 0;
-        })
-        .attr("x2", (d) => {
-          const target =
-            typeof d.target === "string"
-              ? filteredNodes.find((n) => n.id === d.target)
-              : d.target;
-          return (target as SimulationNode)?.x || 0;
-        })
-        .attr("y2", (d) => {
-          const target =
-            typeof d.target === "string"
-              ? filteredNodes.find((n) => n.id === d.target)
-              : d.target;
-          return (target as SimulationNode)?.y || 0;
+    // Update existing labels
+    labels.merge(labelsEnter as any).text((d) => d.name);
+
+    // Update the force simulation with new data
+    if (simulationRef.current) {
+      // Create a map of filtered nodes for efficient lookup
+      const filteredNodesMap = new Map(filteredNodes.map((n) => [n.id, n]));
+
+      // Update the simulation with new nodes and edges
+      simulationRef.current
+        .nodes(filteredNodes as SimulationNode[])
+        .force(
+          "link",
+          d3
+            .forceLink<SimulationNode, SubredditEdge>(filteredEdges)
+            .id((d) => d.id)
+            .distance((d) => {
+              const sourceNode =
+                typeof d.source === "string"
+                  ? filteredNodesMap.get(d.source)
+                  : d.source;
+              const targetNode =
+                typeof d.target === "string"
+                  ? filteredNodesMap.get(d.target)
+                  : d.target;
+              const sourceSize = sourceNode?.size || 10;
+              const targetSize = targetNode?.size || 10;
+              const baseDistance = 120;
+              const weightFactor = 1 - (d.weight || 0.5);
+              return (
+                baseDistance * weightFactor + (sourceSize + targetSize) * 2
+              );
+            })
+            .strength(0.3)
+        )
+        .force("cluster", (alpha: number) => {
+          const clusters = new Map<
+            number,
+            { x: number; y: number; count: number }
+          >();
+
+          filteredNodes.forEach((node) => {
+            const cluster = clusters.get(node.cluster) || {
+              x: 0,
+              y: 0,
+              count: 0,
+            };
+            const simNode = node as SimulationNode;
+            cluster.x += simNode.x || 0;
+            cluster.y += simNode.y || 0;
+            cluster.count += 1;
+            clusters.set(node.cluster, cluster);
+          });
+
+          filteredNodes.forEach((node) => {
+            const cluster = clusters.get(node.cluster);
+            if (cluster && cluster.count > 1) {
+              const clusterCenterX = cluster.x / cluster.count;
+              const clusterCenterY = cluster.y / cluster.count;
+              const simNode = node as SimulationNode;
+              const dx = clusterCenterX - (simNode.x || 0);
+              const dy = clusterCenterY - (simNode.y || 0);
+              const distance = Math.sqrt(dx * dx + dy * dy);
+
+              if (distance > 0) {
+                const force = alpha * 0.1;
+                simNode.vx = (simNode.vx || 0) + (dx / distance) * force;
+                simNode.vy = (simNode.vy || 0) + (dy / distance) * force;
+              }
+            }
+          });
         });
 
-      nodes.attr("cx", (d) => d.x || 0).attr("cy", (d) => d.y || 0);
+      // Update the tick function
+      simulationRef.current.on("tick", () => {
+        edges
+          .merge(edgesEnter as any)
+          .attr("x1", (d) => {
+            const source =
+              typeof d.source === "string"
+                ? filteredNodesMap.get(d.source)
+                : d.source;
+            return (source as SimulationNode)?.x || 0;
+          })
+          .attr("y1", (d) => {
+            const source =
+              typeof d.source === "string"
+                ? filteredNodesMap.get(d.source)
+                : d.source;
+            return (source as SimulationNode)?.y || 0;
+          })
+          .attr("x2", (d) => {
+            const target =
+              typeof d.target === "string"
+                ? filteredNodesMap.get(d.target)
+                : d.target;
+            return (target as SimulationNode)?.x || 0;
+          })
+          .attr("y2", (d) => {
+            const target =
+              typeof d.target === "string"
+                ? filteredNodesMap.get(d.target)
+                : d.target;
+            return (target as SimulationNode)?.y || 0;
+          });
 
-      labels
-        .attr("x", (d) => d.x || 0)
-        .attr("y", (d) => (d.y || 0) + (d.size || 10) + 18);
-    });
+        nodesUpdate.attr("cx", (d) => d.x || 0).attr("cy", (d) => d.y || 0);
+
+        labels
+          .merge(labelsEnter as any)
+          .attr("x", (d) => d.x || 0)
+          .attr("y", (d) => (d.y || 0) + (d.size || 10) + 18);
+      });
+
+      // Restart the simulation with a gentle alpha to avoid jarring movement
+      simulationRef.current.alpha(0.3).restart();
+    }
 
     // Cleanup
     return () => {
-      simulation.stop();
+      simulationRef.current?.stop();
     };
   }, [
     data,
     selectedNode,
     onNodeClick,
-    showLabels,
     minSubscribers,
     selectedCluster,
     showTooltip,
     hideTooltip,
+    // showLabels is intentionally excluded to prevent recreation of elements
+    // Label visibility is handled in a separate useEffect
   ]);
 
-  const handleZoomIn = () => {
+  // Separate effect to handle label visibility changes
+  useEffect(() => {
+    if (!svgRef.current) return;
+
     const svg = d3.select(svgRef.current);
-    const currentTransform = d3.zoomTransform(svg.node()!);
-    svg
+    const labels = svg.selectAll(".label");
+
+    // Smoothly transition label visibility
+    labels
       .transition()
-      .duration(300)
-      .call(
-        d3.zoom().transform as any,
-        currentTransform.scale(currentTransform.k * 1.5)
-      );
+      .duration(200)
+      .style("opacity", showLabels ? 1 : 0);
+  }, [showLabels]);
+
+  const handleZoomIn = () => {
+    if (!svgRef.current) return;
+    const svg = d3.select(svgRef.current);
+    const currentTransform = d3.zoomTransform(svgRef.current);
+
+    // Ensure current transform is valid
+    if (
+      isNaN(currentTransform.x) ||
+      isNaN(currentTransform.y) ||
+      isNaN(currentTransform.k)
+    ) {
+      console.warn("Invalid current transform, resetting to identity");
+      svg.call(d3.zoom().transform as any, d3.zoomIdentity);
+      return;
+    }
+
+    const newTransform = currentTransform.scale(currentTransform.k * 1.5);
+    svg.call(d3.zoom().transform as any, newTransform);
   };
 
   const handleZoomOut = () => {
+    if (!svgRef.current) return;
     const svg = d3.select(svgRef.current);
-    const currentTransform = d3.zoomTransform(svg.node()!);
-    svg
-      .transition()
-      .duration(300)
-      .call(
-        d3.zoom().transform as any,
-        currentTransform.scale(currentTransform.k / 1.5)
-      );
+    const currentTransform = d3.zoomTransform(svgRef.current);
+
+    // Ensure current transform is valid
+    if (
+      isNaN(currentTransform.x) ||
+      isNaN(currentTransform.y) ||
+      isNaN(currentTransform.k)
+    ) {
+      console.warn("Invalid current transform, resetting to identity");
+      svg.call(d3.zoom().transform as any, d3.zoomIdentity);
+      return;
+    }
+
+    const newTransform = currentTransform.scale(currentTransform.k / 1.5);
+    svg.call(d3.zoom().transform as any, newTransform);
   };
 
   const handleReset = () => {
+    if (!svgRef.current) return;
     const svg = d3.select(svgRef.current);
-    svg
-      .transition()
-      .duration(300)
-      .call(d3.zoom().transform as any, d3.zoomIdentity);
+    svg.call(d3.zoom().transform as any, d3.zoomIdentity);
   };
 
   const handleClusterClick = (clusterId: number) => {
+    console.log(
+      "Cluster clicked:",
+      clusterId,
+      "Current selected:",
+      selectedCluster
+    );
     setSelectedCluster(selectedCluster === clusterId ? null : clusterId);
   };
 
@@ -413,26 +571,50 @@ export function RedditMap({
         <Button
           size="sm"
           variant="outline"
-          onClick={() => setShowFilters(!showFilters)}>
+          onClick={() => {
+            console.log("Toggle filters clicked, current state:", showFilters);
+            setShowFilters(!showFilters);
+          }}>
           <Filter className="h-4 w-4" />
         </Button>
         <Button
           size="sm"
           variant="outline"
-          onClick={() => setShowLabels(!showLabels)}>
+          onClick={() => {
+            console.log("Toggle labels clicked, current state:", showLabels);
+            setShowLabels(!showLabels);
+          }}>
           {showLabels ? (
             <EyeOff className="h-4 w-4" />
           ) : (
             <Eye className="h-4 w-4" />
           )}
         </Button>
-        <Button size="sm" variant="outline" onClick={handleZoomIn}>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            console.log("Zoom in clicked");
+            handleZoomIn();
+          }}>
           <ZoomIn className="h-4 w-4" />
         </Button>
-        <Button size="sm" variant="outline" onClick={handleZoomOut}>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            console.log("Zoom out clicked");
+            handleZoomOut();
+          }}>
           <ZoomOut className="h-4 w-4" />
         </Button>
-        <Button size="sm" variant="outline" onClick={handleReset}>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            console.log("Reset clicked");
+            handleReset();
+          }}>
           <RotateCcw className="h-4 w-4" />
         </Button>
       </div>
@@ -449,10 +631,18 @@ export function RedditMap({
               </label>
               <Slider
                 value={[minSubscribers]}
-                onValueChange={(value) => setMinSubscribers(value[0])}
-                max={1000000}
+                onValueChange={(value) => {
+                  console.log("Slider value changed:", value);
+                  setMinSubscribers(value[0]);
+                }}
+                max={Math.max(1000000, ...data.nodes.map((n) => n.subscribers))}
                 min={0}
-                step={1000}
+                step={Math.max(
+                  100,
+                  Math.floor(
+                    Math.max(...data.nodes.map((n) => n.subscribers)) / 1000
+                  )
+                )}
                 className="w-full"
               />
             </div>

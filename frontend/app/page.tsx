@@ -29,12 +29,12 @@ export default function HomePage() {
   }, []);
 
   const loadFullMapData = async () => {
-    console.log("🔄 Starting to load full map data...");
+    // console.log("🔄 Starting to load full map data...");
     setLoading(true);
     try {
-      console.log("📡 Calling mapService.getFullMapData()...");
+      // console.log("📡 Calling mapService.getFullMapData()...");
       const data = await mapService.getFullMapData();
-      console.log("✅ Received map data:", data);
+      // console.log("✅ Received map data:", data);
       console.log(
         "🎨 Clusters:",
         data?.clusters?.map((c) => ({
@@ -45,12 +45,12 @@ export default function HomePage() {
           subreddits: c.subreddits.length,
         }))
       );
-      console.log("🔍 Setting map data state...");
+      // console.log("🔍 Setting map data state...");
       setMapData(data);
       setViewMode("full");
       setSelectedNode(null);
       setSelectedSubreddit(null);
-      console.log("✅ State updated, mapData should now be:", data);
+      // console.log("✅ State updated, mapData should now be:", data);
     } catch (error) {
       console.error("❌ Failed to load full map data:", error);
       console.error("Error details:", {

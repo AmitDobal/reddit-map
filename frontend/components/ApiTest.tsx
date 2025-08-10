@@ -16,9 +16,9 @@ export function ApiTest() {
     setError("");
 
     try {
-      console.log("🧪 Testing API call...");
+      // console.log("🧪 Testing API call...");
       const response = await apiClient.getFullMapData();
-      console.log("✅ API call successful:", response);
+      // console.log("✅ API call successful:", response);
       setResult(JSON.stringify(response, null, 2));
     } catch (err) {
       console.error("❌ API call failed:", err);

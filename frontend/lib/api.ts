@@ -87,9 +87,9 @@ const createApiInstance = (): AxiosInstance => {
   // Request interceptor for logging and authentication
   instance.interceptors.request.use(
     (config) => {
-      console.log(
-        `🚀 API Request: ${config.method?.toUpperCase()} ${config.url}`
-      );
+      // console.log(
+      //   `🚀 API Request: ${config.method?.toUpperCase()} ${config.url}`
+      // );
       return config;
     },
     (error) => {
@@ -101,7 +101,7 @@ const createApiInstance = (): AxiosInstance => {
   // Response interceptor for error handling and logging
   instance.interceptors.response.use(
     (response: AxiosResponse<ApiResponse<unknown>>) => {
-      console.log(`✅ API Response: ${response.status} ${response.config.url}`);
+      //    console.log(`✅ API Response: ${response.status} ${response.config.url}`);
       return response;
     },
     (error) => {

@@ -24,24 +24,24 @@ class MapService {
   }
 
   async getFullMapData(forceRefresh = false): Promise<MapData> {
-    console.log(
-      "🔍 MapService.getFullMapData called with forceRefresh:",
-      forceRefresh
-    );
+    // console.log(
+    //   "🔍 MapService.getFullMapData called with forceRefresh:",
+    //   forceRefresh
+    // );
     const cacheKey = this.getCacheKey("fullMap", {});
 
     if (!forceRefresh && this.isCacheValid(cacheKey)) {
       const cached = this.getCache<MapData>(cacheKey);
       if (cached) {
-        console.log("📦 Using cached full map data");
+        // console.log("📦 Using cached full map data");
         return cached;
       }
     }
 
     try {
-      console.log("🌐 Fetching full map data from API...");
+      // console.log("🌐 Fetching full map data from API...");
       const data = await apiClient.getFullMapData();
-      console.log("📊 Received data from API:", data);
+      //  console.log("📊 Received data from API:", data);
       this.setCache(cacheKey, data);
       return data;
     } catch (error) {
@@ -71,13 +71,13 @@ class MapService {
     if (!forceRefresh && this.isCacheValid(cacheKey)) {
       const cached = this.getCache<MapData>(cacheKey);
       if (cached) {
-        console.log(`📦 Using cached map data for r/${subredditName}`);
+        // console.log(`📦 Using cached map data for r/${subredditName}`);
         return cached;
       }
     }
 
     try {
-      console.log(`🌐 Fetching map data for r/${subredditName}`);
+      // console.log(`🌐 Fetching map data for r/${subredditName}`);
       const data = await apiClient.getSubredditMapData(
         subredditName,
         limit,
@@ -97,13 +97,13 @@ class MapService {
     if (!forceRefresh && this.isCacheValid(cacheKey)) {
       const cached = this.getCache<Cluster[]>(cacheKey);
       if (cached) {
-        console.log("📦 Using cached clusters data");
+        // console.log("📦 Using cached clusters data");
         return cached;
       }
     }
 
     try {
-      console.log("🌐 Fetching clusters data from API");
+      // console.log("🌐 Fetching clusters data from API");
       const data = await apiClient.getMapClusters();
       this.setCache(cacheKey, data);
       return data;
@@ -115,7 +115,7 @@ class MapService {
 
   clearCache(): void {
     this.cache.clear();
-    console.log("🗑️ Cache cleared");
+    // console.log("🗑️ Cache cleared");
   }
 
   clearCacheForSubreddit(subredditName: string): void {
@@ -126,7 +126,7 @@ class MapService {
       }
     }
     keysToDelete.forEach((key) => this.cache.delete(key));
-    console.log(`🗑️ Cache cleared for r/${subredditName}`);
+    // console.log(`🗑️ Cache cleared for r/${subredditName}`);
   }
 
   getCacheStats(): { size: number; keys: string[] } {
