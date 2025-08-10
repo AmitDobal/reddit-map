@@ -63,6 +63,9 @@ public class CollectionService {
         CollectionResponseDto response = strategy.collectData(subreddit, request);
         updateCollectionStatus("reddit_comments", response);
 
+        // Process and store the collected data to create users and relationships
+        processAndStoreCollectedData(subreddit, response);
+
         return response;
     }
 
@@ -76,6 +79,9 @@ public class CollectionService {
 
         CollectionResponseDto response = strategy.collectData(subreddit, request);
         updateCollectionStatus("pushshift_historical", response);
+
+        // Process and store the collected data to create users and relationships
+        processAndStoreCollectedData(subreddit, response);
 
         return response;
     }
@@ -205,11 +211,15 @@ public class CollectionService {
         data.put("processingTime", response.getProcessingTime());
         data.put("status", response.getStatus());
 
-        // Add raw data if available (this would come from the strategy)
-        // For now, we'll create placeholder data structure
-        data.put("comments", new ArrayList<>());
-        data.put("posts", new ArrayList<>());
-        data.put("submissions", new ArrayList<>());
+        // Use actual raw data from the response if available
+        if (response.getRawData() != null) {
+            data.putAll(response.getRawData());
+        } else {
+            // Fallback to empty arrays if no raw data
+            data.put("comments", new ArrayList<>());
+            data.put("posts", new ArrayList<>());
+            data.put("submissions", new ArrayList<>());
+        }
 
         return data;
     }
@@ -288,6 +298,7 @@ public class CollectionService {
                     "0.1",
                     "completed",
                     entity.getLastUpdated() != null ? entity.getLastUpdated() : LocalDateTime.now(),
+                    null,
                     null);
         }
 
@@ -299,6 +310,7 @@ public class CollectionService {
                 "0.1",
                 "completed",
                 LocalDateTime.now(),
+                null,
                 null);
     }
 

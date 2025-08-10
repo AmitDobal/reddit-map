@@ -98,7 +98,8 @@ public class RedditApiStrategy implements DataCollectionStrategy {
                     processingTimeStr,
                     "completed",
                     LocalDateTime.now(),
-                    null);
+                    null,
+                    getCollectedData(request.getDataType(), subreddit, request.getLimit()));
 
         } catch (Exception e) {
             log.error("Error collecting data from Reddit API for subreddit: {}", subreddit, e);
@@ -109,7 +110,8 @@ public class RedditApiStrategy implements DataCollectionStrategy {
                     "0.0",
                     "failed",
                     LocalDateTime.now(),
-                    e.getMessage());
+                    e.getMessage(),
+                    null);
         }
     }
 
@@ -392,5 +394,21 @@ public class RedditApiStrategy implements DataCollectionStrategy {
         }
         long resetTime = lastResetTime + 60000;
         return new RateLimitInfo(REQUESTS_PER_MINUTE, remainingRequests, resetTime);
+    }
+
+    /**
+     * Get the collected data based on data type
+     */
+    private Map<String, Object> getCollectedData(String dataType, String subreddit, int limit) {
+        switch (dataType) {
+            case "comments":
+                return collectComments(subreddit, limit);
+            case "posts":
+                return collectPosts(subreddit, limit);
+            case "subreddits":
+                return collectSubredditInfo(subreddit);
+            default:
+                return new HashMap<>();
+        }
     }
 }

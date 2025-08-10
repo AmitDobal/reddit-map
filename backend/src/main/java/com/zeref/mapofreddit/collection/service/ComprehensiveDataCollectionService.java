@@ -152,7 +152,8 @@ public class ComprehensiveDataCollectionService {
                     "0.0",
                     "failed",
                     LocalDateTime.now(),
-                    e.getMessage());
+                    e.getMessage(),
+                    null);
         }
     }
 
@@ -186,11 +187,15 @@ public class ComprehensiveDataCollectionService {
         data.put("processingTime", response.getProcessingTime());
         data.put("status", response.getStatus());
 
-        // Add placeholder data structures for comments and posts
-        // In a real implementation, these would come from the strategy response
-        data.put("comments", new ArrayList<>());
-        data.put("posts", new ArrayList<>());
-        data.put("submissions", new ArrayList<>());
+        // Use actual raw data from the response if available
+        if (response.getRawData() != null) {
+            data.putAll(response.getRawData());
+        } else {
+            // Fallback to empty arrays if no raw data
+            data.put("comments", new ArrayList<>());
+            data.put("posts", new ArrayList<>());
+            data.put("submissions", new ArrayList<>());
+        }
 
         return data;
     }
@@ -310,6 +315,7 @@ public class ComprehensiveDataCollectionService {
                     "0.1",
                     "completed",
                     entity.getLastUpdated() != null ? entity.getLastUpdated() : LocalDateTime.now(),
+                    null,
                     null);
         }
 
@@ -320,7 +326,8 @@ public class ComprehensiveDataCollectionService {
                 "0.0",
                 "not_found",
                 LocalDateTime.now(),
-                "Subreddit not found in database");
+                "Subreddit not found in database",
+                null);
     }
 
     /**

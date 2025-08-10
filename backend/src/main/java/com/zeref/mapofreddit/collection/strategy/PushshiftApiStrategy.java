@@ -80,6 +80,7 @@ public class PushshiftApiStrategy implements DataCollectionStrategy {
                     processingTimeStr,
                     "completed",
                     LocalDateTime.now(),
+                    null,
                     null);
 
         } catch (Exception e) {
@@ -91,7 +92,8 @@ public class PushshiftApiStrategy implements DataCollectionStrategy {
                     "0.0",
                     "failed",
                     LocalDateTime.now(),
-                    e.getMessage());
+                    e.getMessage(),
+                    null);
         }
     }
 

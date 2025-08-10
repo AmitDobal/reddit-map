@@ -6,6 +6,7 @@ import lombok.NoArgsConstructor;
 import lombok.AllArgsConstructor;
 
 import java.time.LocalDateTime;
+import java.util.Map;
 
 @Data
 @NoArgsConstructor
@@ -34,4 +35,7 @@ public class CollectionResponseDto {
 
     @Schema(description = "Error message if collection failed")
     private String errorMessage;
+
+    @Schema(description = "Raw collected data (comments, posts, users)")
+    private Map<String, Object> rawData;
 }
