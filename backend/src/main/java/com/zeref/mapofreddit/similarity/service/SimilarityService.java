@@ -1,5 +1,6 @@
 package com.zeref.mapofreddit.similarity.service;
 
+import com.zeref.mapofreddit.collection.service.DataProcessingService;
 import com.zeref.mapofreddit.similarity.dto.SimilarityEdgeDto;
 import com.zeref.mapofreddit.similarity.dto.SimilarityMatrixDto;
 import com.zeref.mapofreddit.subreddit.entity.SubredditEntity;
@@ -14,6 +15,8 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class SimilarityService {
+
+    private final DataProcessingService dataProcessingService;
 
     /**
      * Calculate Jaccard similarity between two subreddits
@@ -176,26 +179,15 @@ public class SimilarityService {
     }
 
     /**
-     * Get user set for a subreddit (placeholder implementation)
-     * In a real implementation, this would query the database for actual user data
+     * Get user set for a subreddit from the database
      */
     private Set<String> getUserSet(SubredditEntity subreddit) {
-        // TODO: Implement actual user data retrieval
-        // For now, create a synthetic user set based on subreddit characteristics
-
-        Set<String> users = new HashSet<>();
-        int userCount = Math.min(subreddit.getSubscribers(), subreddit.getActiveUsers() * 10);
-
-        // Create synthetic users based on subreddit name and subscriber count
-        Random random = new Random(subreddit.getName().hashCode()); // Deterministic for same subreddit
-
-        for (int i = 0; i < userCount; i++) {
-            if (random.nextFloat() < 0.1f) { // 10% of subscribers are active users
-                users.add("user_" + subreddit.getName() + "_" + i);
-            }
+        try {
+            return dataProcessingService.getUsersForSubreddit(subreddit.getName());
+        } catch (Exception e) {
+            log.error("Error getting users for subreddit {}: {}", subreddit.getName(), e.getMessage());
+            return new HashSet<>();
         }
-
-        return users;
     }
 
     /**

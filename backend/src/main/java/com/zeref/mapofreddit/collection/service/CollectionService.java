@@ -19,6 +19,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
+import java.util.HashMap;
+import java.util.ArrayList;
 
 @Slf4j
 @Service
@@ -27,6 +29,7 @@ public class CollectionService {
 
     private final List<DataCollectionStrategy> collectionStrategies;
     private final SubredditRepository subredditRepository;
+    private final DataProcessingService dataProcessingService;
 
     private final Map<String, LocalDateTime> lastCollectionTimes = new ConcurrentHashMap<>();
     private final Map<String, Integer> collectionCounts = new ConcurrentHashMap<>();
@@ -176,20 +179,39 @@ public class CollectionService {
      */
     private void processAndStoreCollectedData(String subreddit, CollectionResponseDto response) {
         try {
-            // Ensure subreddit exists in database
-            SubredditEntity subredditEntity = ensureSubredditExists(subreddit);
+            // Convert CollectionResponseDto to Map for processing
+            Map<String, Object> collectedData = convertResponseToMap(response);
 
-            // Update subreddit statistics
-            updateSubredditStatistics(subredditEntity, response);
-
-            // Cache the processed data
-            cacheSubredditData(subreddit, response);
+            // Process user-subreddit relationships
+            dataProcessingService.processUserSubredditRelationships(subreddit, collectedData);
 
             log.info("Successfully processed and stored data for subreddit: {}", subreddit);
 
         } catch (Exception e) {
             log.error("Error processing collected data for subreddit: {}", subreddit, e);
         }
+    }
+
+    /**
+     * Convert CollectionResponseDto to Map for data processing
+     */
+    private Map<String, Object> convertResponseToMap(CollectionResponseDto response) {
+        Map<String, Object> data = new HashMap<>();
+
+        // Add basic response data
+        data.put("subreddit", response.getSubreddit());
+        data.put("recordsCollected", response.getRecordsCollected());
+        data.put("usersFound", response.getUsersFound());
+        data.put("processingTime", response.getProcessingTime());
+        data.put("status", response.getStatus());
+
+        // Add raw data if available (this would come from the strategy)
+        // For now, we'll create placeholder data structure
+        data.put("comments", new ArrayList<>());
+        data.put("posts", new ArrayList<>());
+        data.put("submissions", new ArrayList<>());
+
+        return data;
     }
 
     /**

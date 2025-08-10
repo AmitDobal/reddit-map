@@ -14,6 +14,10 @@ import org.springframework.http.ResponseEntity;
 import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.List;
+import java.util.ArrayList;
+import java.util.Set;
+import java.util.HashSet;
 
 @Slf4j
 @Component
@@ -125,29 +129,69 @@ public class RedditApiStrategy implements DataCollectionStrategy {
             if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
                 Map<String, Object> data = (Map<String, Object>) response.getBody().get("data");
                 if (data != null) {
-                    Object dist = data.get("dist");
-                    int count = dist != null ? (Integer) dist : 0;
-                    int uniqueUsers = calculateUniqueUsers(data);
-                    result.put("count", count);
-                    result.put("users", uniqueUsers);
-                    log.info("Collected {} comments with {} unique users from subreddit {}",
-                            count, uniqueUsers, subreddit);
+                    List<Map<String, Object>> children = (List<Map<String, Object>>) data.get("children");
+                    if (children != null) {
+                        List<Map<String, Object>> comments = new ArrayList<>();
+                        Set<String> uniqueUsers = new HashSet<>();
+
+                        for (Map<String, Object> child : children) {
+                            Map<String, Object> commentData = (Map<String, Object>) child.get("data");
+                            if (commentData != null) {
+                                // Extract comment information
+                                Map<String, Object> comment = new HashMap<>();
+                                comment.put("id", commentData.get("id"));
+                                comment.put("author", commentData.get("author"));
+                                comment.put("body", commentData.get("body"));
+                                comment.put("score", commentData.get("score"));
+                                comment.put("created_utc", commentData.get("created_utc"));
+                                comment.put("parent_id", commentData.get("parent_id"));
+                                comment.put("link_id", commentData.get("link_id"));
+
+                                comments.add(comment);
+
+                                // Track unique users
+                                String author = (String) commentData.get("author");
+                                if (author != null && !author.isEmpty() && !"[deleted]".equals(author)) {
+                                    uniqueUsers.add(author);
+                                }
+                            }
+                        }
+
+                        result.put("comments", comments);
+                        result.put("count", comments.size());
+                        result.put("users", uniqueUsers.size());
+                        result.put("uniqueUsers", new ArrayList<>(uniqueUsers));
+
+                        log.info("Collected {} comments with {} unique users from subreddit {}",
+                                comments.size(), uniqueUsers.size(), subreddit);
+                    } else {
+                        result.put("comments", new ArrayList<>());
+                        result.put("count", 0);
+                        result.put("users", 0);
+                        result.put("uniqueUsers", new ArrayList<>());
+                    }
                 } else {
+                    result.put("comments", new ArrayList<>());
                     result.put("count", 0);
                     result.put("users", 0);
+                    result.put("uniqueUsers", new ArrayList<>());
                 }
             } else {
                 log.warn("Reddit API returned non-success status: {}", response.getStatusCode());
+                result.put("comments", new ArrayList<>());
                 result.put("count", 0);
                 result.put("users", 0);
+                result.put("uniqueUsers", new ArrayList<>());
             }
 
             return result;
         } catch (Exception e) {
             log.error("Error calling Reddit API for comments: {}", e.getMessage(), e);
             Map<String, Object> result = new HashMap<>();
+            result.put("comments", new ArrayList<>());
             result.put("count", 0);
             result.put("users", 0);
+            result.put("uniqueUsers", new ArrayList<>());
             return result;
         }
     }
@@ -168,29 +212,70 @@ public class RedditApiStrategy implements DataCollectionStrategy {
             if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
                 Map<String, Object> data = (Map<String, Object>) response.getBody().get("data");
                 if (data != null) {
-                    Object dist = data.get("dist");
-                    int count = dist != null ? (Integer) dist : 0;
-                    int uniqueUsers = calculateUniqueUsers(data);
-                    result.put("count", count);
-                    result.put("users", uniqueUsers);
-                    log.info("Collected {} posts with {} unique users from subreddit {}",
-                            count, uniqueUsers, subreddit);
+                    List<Map<String, Object>> children = (List<Map<String, Object>>) data.get("children");
+                    if (children != null) {
+                        List<Map<String, Object>> posts = new ArrayList<>();
+                        Set<String> uniqueUsers = new HashSet<>();
+
+                        for (Map<String, Object> child : children) {
+                            Map<String, Object> postData = (Map<String, Object>) child.get("data");
+                            if (postData != null) {
+                                // Extract post information
+                                Map<String, Object> post = new HashMap<>();
+                                post.put("id", postData.get("id"));
+                                post.put("author", postData.get("author"));
+                                post.put("title", postData.get("title"));
+                                post.put("body", postData.get("selftext"));
+                                post.put("score", postData.get("score"));
+                                post.put("created_utc", postData.get("created_utc"));
+                                post.put("num_comments", postData.get("num_comments"));
+                                post.put("subreddit", postData.get("subreddit"));
+
+                                posts.add(post);
+
+                                // Track unique users
+                                String author = (String) postData.get("author");
+                                if (author != null && !author.isEmpty() && !"[deleted]".equals(author)) {
+                                    uniqueUsers.add(author);
+                                }
+                            }
+                        }
+
+                        result.put("posts", posts);
+                        result.put("count", posts.size());
+                        result.put("users", uniqueUsers.size());
+                        result.put("uniqueUsers", new ArrayList<>(uniqueUsers));
+
+                        log.info("Collected {} posts with {} unique users from subreddit {}",
+                                posts.size(), uniqueUsers.size(), subreddit);
+                    } else {
+                        result.put("posts", new ArrayList<>());
+                        result.put("count", 0);
+                        result.put("users", 0);
+                        result.put("uniqueUsers", new ArrayList<>());
+                    }
                 } else {
+                    result.put("posts", new ArrayList<>());
                     result.put("count", 0);
                     result.put("users", 0);
+                    result.put("uniqueUsers", new ArrayList<>());
                 }
             } else {
                 log.warn("Reddit API returned non-success status: {}", response.getStatusCode());
+                result.put("posts", new ArrayList<>());
                 result.put("count", 0);
                 result.put("users", 0);
+                result.put("uniqueUsers", new ArrayList<>());
             }
 
             return result;
         } catch (Exception e) {
             log.error("Error calling Reddit API for posts: {}", e.getMessage(), e);
             Map<String, Object> result = new HashMap<>();
+            result.put("posts", new ArrayList<>());
             result.put("count", 0);
             result.put("users", 0);
+            result.put("uniqueUsers", new ArrayList<>());
             return result;
         }
     }
