@@ -6,6 +6,7 @@ import com.zeref.mapofreddit.clustering.entity.SubredditSimilarityEntity;
 import com.zeref.mapofreddit.clustering.repository.SubredditClusterRepository;
 import com.zeref.mapofreddit.clustering.repository.SubredditSimilarityRepository;
 import com.zeref.mapofreddit.clustering.service.ClusteringService;
+import com.zeref.mapofreddit.collection.service.ComprehensiveDataCollectionService;
 import com.zeref.mapofreddit.map.dto.MapDataDto;
 import com.zeref.mapofreddit.map.dto.MapPositionDto;
 import com.zeref.mapofreddit.map.entity.SubredditPositionEntity;
@@ -21,6 +22,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.*;
+import java.util.Arrays;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -35,6 +37,7 @@ public class MapDataService {
         private final SubredditSimilarityRepository similarityRepository;
         private final SubredditClusterRepository clusterRepository;
         private final SubredditPositionRepository positionRepository;
+        private final ComprehensiveDataCollectionService comprehensiveCollectionService;
 
         /**
          * Generate complete map data for visualization with caching
@@ -82,14 +85,81 @@ public class MapDataService {
                 log.info("Generating map data for subreddit: {} with limit: {} and min similarity: {}",
                                 subredditName, limit, minSimilarity);
 
-                // 1. Get all subreddits
+                // 1. Check if subreddit exists and has user data for network visualization
+                SubredditEntity targetSubreddit = subredditRepository.findByName(subredditName).orElse(null);
+
+                if (targetSubreddit == null) {
+                        log.warn("Subreddit not found: {}", subredditName);
+                        return generateEmptyMapData(subredditName);
+                }
+
+                // 2. Check if subreddit has user data for similarity calculations
+                long userActivityCount = subredditRepository.countUserSubredditActivityBySubreddit(targetSubreddit);
+
+                if (userActivityCount == 0) {
+                        log.info("Subreddit {} has no user data, triggering comprehensive collection", subredditName);
+
+                        // Trigger comprehensive collection for network visualization
+                        try {
+                                comprehensiveCollectionService.collectSubredditData(subredditName);
+
+                                // Re-check user activity after collection
+                                userActivityCount = subredditRepository
+                                                .countUserSubredditActivityBySubreddit(targetSubreddit);
+                                log.info("After collection, subreddit {} has {} user activities", subredditName,
+                                                userActivityCount);
+
+                                // If still no data, return empty map
+                                if (userActivityCount == 0) {
+                                        log.warn("No user data available for subreddit {} after collection",
+                                                        subredditName);
+                                        return generateEmptyMapData(subredditName);
+                                }
+
+                                // Calculate and save similarities for the new subreddit
+                                log.info("Calculating similarities for newly collected subreddit: {}", subredditName);
+                                try {
+                                        // Get all subreddits with user activity for similarity calculation
+                                        List<SubredditEntity> allSubreddits = subredditRepository.findByIsActiveTrue();
+                                        List<SubredditEntity> subredditsForSimilarity = allSubreddits.stream()
+                                                        .filter(sub -> sub.getName().equals(subredditName) ||
+                                                                        subredditRepository
+                                                                                        .countUserSubredditActivityBySubreddit(
+                                                                                                        sub) > 0)
+                                                        .collect(Collectors.toList());
+
+                                        if (subredditsForSimilarity.size() > 1) {
+                                                log.info("Calculating similarities for {} subreddits including new subreddit: {}",
+                                                                subredditsForSimilarity.size(), subredditName);
+
+                                                // Calculate and save similarities
+                                                List<SimilarityEdgeDto> newSimilarities = similarityService
+                                                                .calculateSimilarities(subredditsForSimilarity);
+                                                similarityService.saveSimilaritiesToDatabase(newSimilarities);
+
+                                                log.info("Saved {} similarity relationships for subreddit: {}",
+                                                                newSimilarities.size(), subredditName);
+                                        } else {
+                                                log.warn("Not enough subreddits with user data for similarity calculation");
+                                        }
+                                } catch (Exception e) {
+                                        log.warn("Failed to calculate similarities for subreddit: {}", subredditName,
+                                                        e);
+                                }
+                        } catch (Exception e) {
+                                log.error("Failed to collect comprehensive data for subreddit: {}", subredditName, e);
+                                return generateEmptyMapData(subredditName);
+                        }
+                }
+
+                // 3. Get all subreddits
                 List<SubredditEntity> allSubreddits = subredditRepository.findByIsActiveTrue();
 
-                // 2. Get similar subreddits
+                // 4. Get similar subreddits
                 List<SimilarityEdgeDto> similarities = similarityService.getTopSimilarSubreddits(
                                 subredditName, allSubreddits, limit, minSimilarity);
 
-                // 3. Get the subreddits involved
+                // 5. Get the subreddits involved
                 Set<String> involvedSubreddits = new HashSet<>();
                 involvedSubreddits.add(subredditName);
                 for (SimilarityEdgeDto edge : similarities) {
@@ -100,17 +170,17 @@ public class MapDataService {
                                 .filter(sub -> involvedSubreddits.contains(sub.getName()))
                                 .collect(Collectors.toList());
 
-                // 4. Calculate positions for relevant subreddits
+                // 6. Calculate positions for relevant subreddits
                 Map<String, MapPositionDto> positions = positionService.calculatePositions(relevantSubreddits,
                                 similarities);
 
-                // 5. Create a simple cluster for the focus subreddit
+                // 7. Create a simple cluster for the focus subreddit
                 List<ClusterDto> clusters = createFocusCluster(subredditName, relevantSubreddits);
 
-                // 6. Build map nodes
+                // 8. Build map nodes
                 List<MapDataDto.MapNodeDto> nodes = buildMapNodes(relevantSubreddits, positions, clusters);
 
-                // 7. Build map edges
+                // 9. Build map edges
                 List<MapDataDto.MapEdgeDto> edges = buildMapEdges(similarities);
 
                 return MapDataDto.builder()
@@ -522,6 +592,43 @@ public class MapDataService {
                 return MapDataDto.builder()
                                 .nodes(nodes)
                                 .edges(edges)
+                                .clusters(clusters)
+                                .build();
+        }
+
+        /**
+         * Generate empty map data for subreddits without user activity
+         */
+        private MapDataDto generateEmptyMapData(String subredditName) {
+                log.info("Generating empty map data for subreddit: {}", subredditName);
+
+                // Create a single node for the subreddit
+                List<MapDataDto.MapNodeDto> nodes = Arrays.asList(
+                                MapDataDto.MapNodeDto.builder()
+                                                .id(subredditName)
+                                                .name(subredditName)
+                                                .subscribers(0)
+                                                .activeUsers(0)
+                                                .cluster(1)
+                                                .position(MapPositionDto.builder().x(0.0f).y(0.0f).build())
+                                                .size(10)
+                                                .build());
+
+                // Create a single cluster
+                List<ClusterDto> clusters = Arrays.asList(
+                                ClusterDto.builder()
+                                                .id(1)
+                                                .name("No Data Available")
+                                                .subreddits(Arrays.asList(subredditName))
+                                                .size(1)
+                                                .totalSubscribers(0)
+                                                .color("#6b7280")
+                                                .confidence(0.0f)
+                                                .build());
+
+                return MapDataDto.builder()
+                                .nodes(nodes)
+                                .edges(new ArrayList<>())
                                 .clusters(clusters)
                                 .build();
         }

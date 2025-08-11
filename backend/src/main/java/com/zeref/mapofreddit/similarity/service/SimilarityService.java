@@ -83,7 +83,7 @@ public class SimilarityService {
                 float cosineSimilarity = calculateCosineSimilarity(users1, users2);
 
                 // Only include if similarity is above threshold
-                if (jaccardSimilarity > 0.01f || cosineSimilarity > 0.01f) {
+                if (jaccardSimilarity > 0.001f || cosineSimilarity > 0.001f) {
                     SimilarityEdgeDto edge = SimilarityEdgeDto.builder()
                             .source(sub1.getName())
                             .target(sub2.getName())
@@ -143,6 +143,23 @@ public class SimilarityService {
             List<SubredditEntity> allSubreddits,
             int limit,
             float minSimilarity) {
+        log.info("Getting top similar subreddits for: {} with limit: {} and min similarity: {}",
+                subredditName, limit, minSimilarity);
+
+        // First, try to get similarities from database
+        List<SimilarityEdgeDto> databaseSimilarities = getSimilaritiesFromDatabaseForSubreddit(subredditName,
+                minSimilarity);
+
+        if (!databaseSimilarities.isEmpty()) {
+            log.info("Found {} similarities in database for subreddit: {}", databaseSimilarities.size(), subredditName);
+            return databaseSimilarities.stream()
+                    .limit(limit)
+                    .collect(Collectors.toList());
+        }
+
+        // If no database similarities, calculate on-the-fly
+        log.info("No similarities found in database for subreddit: {}, calculating on-the-fly", subredditName);
+
         SubredditEntity targetSub = allSubreddits.stream()
                 .filter(sub -> sub.getName().equals(subredditName))
                 .findFirst()
@@ -183,6 +200,27 @@ public class SimilarityService {
                 .sorted(Comparator.comparing(SimilarityEdgeDto::getJaccardSimilarity).reversed())
                 .limit(limit)
                 .collect(Collectors.toList());
+    }
+
+    /**
+     * Get similarities from database for a specific subreddit
+     */
+    public List<SimilarityEdgeDto> getSimilaritiesFromDatabaseForSubreddit(String subredditName, float minSimilarity) {
+        log.info("Getting similarities from database for subreddit: {} with min similarity: {}", subredditName,
+                minSimilarity);
+
+        try {
+            List<SubredditSimilarityEntity> entities = similarityRepository
+                    .findSimilaritiesBySubredditName(subredditName, minSimilarity);
+
+            return entities.stream()
+                    .map(this::convertToDto)
+                    .sorted(Comparator.comparing(SimilarityEdgeDto::getJaccardSimilarity).reversed())
+                    .collect(Collectors.toList());
+        } catch (Exception e) {
+            log.error("Error getting similarities from database for subreddit {}: {}", subredditName, e.getMessage());
+            return new ArrayList<>();
+        }
     }
 
     /**

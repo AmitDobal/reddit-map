@@ -86,28 +86,74 @@ public class SubredditService {
 
         SubredditEntity subreddit;
         if (subredditOpt.isEmpty()) {
-            log.info("Subreddit not found in database, triggering real-time collection: {}", name);
+            log.info("Subreddit not found in database, triggering comprehensive collection: {}", name);
 
-            // Trigger real-time collection
+            // Trigger comprehensive real-time collection
             try {
-                CollectionRequestDto request = new CollectionRequestDto();
-                request.setLimit(100);
-                request.setDataType("comments");
+                // First, collect subreddit info to ensure it exists
+                CollectionRequestDto subredditRequest = new CollectionRequestDto();
+                subredditRequest.setLimit(1);
+                subredditRequest.setDataType("subreddits");
 
-                CollectionResponseDto response = collectionService.collectOnDemand(name, request);
+                CollectionResponseDto subredditResponse = collectionService.collectOnDemand(name, subredditRequest);
 
-                if ("completed".equals(response.getStatus())) {
-                    // TODO: Process collected data and save to database
-                    log.info("Real-time collection completed for: {}", name);
+                if ("completed".equals(subredditResponse.getStatus())) {
+                    log.info("Subreddit info collected for: {}", name);
 
-                    // For now, create a placeholder subreddit
-                    subreddit = createPlaceholderSubreddit(name);
+                    // Now collect comprehensive user data for network creation
+                    CollectionRequestDto comprehensiveRequest = new CollectionRequestDto();
+                    comprehensiveRequest.setLimit(300); // Increased limit for better network data
+                    comprehensiveRequest.setDataType("comments"); // Collect actual user data
+                    comprehensiveRequest.setTimeframe("week"); // Recent activity
+
+                    CollectionResponseDto comprehensiveResponse = collectionService.collectOnDemand(name,
+                            comprehensiveRequest);
+
+                    if ("completed".equals(comprehensiveResponse.getStatus())) {
+                        log.info("Comprehensive data collection completed for: {}", name);
+
+                        // Trigger similarity calculations for the new subreddit
+                        try {
+                            subreddit = subredditRepository.findByName(name).orElse(null);
+                            if (subreddit != null) {
+                                // Get all active subreddits for similarity calculation
+                                List<SubredditEntity> allSubreddits = subredditRepository.findByIsActiveTrue();
+
+                                // Calculate similarities for the new subreddit
+                                List<SubredditEntity> subredditsForSimilarity = allSubreddits.stream()
+                                        .filter(sub -> sub.getName().equals(name) ||
+                                                subredditRepository.countUserSubredditActivityBySubreddit(sub) > 0)
+                                        .collect(Collectors.toList());
+
+                                if (subredditsForSimilarity.size() > 1) {
+                                    log.info("Calculating similarities for {} subreddits including new subreddit: {}",
+                                            subredditsForSimilarity.size(), name);
+
+                                    // Calculate and save similarities
+                                    List<SimilarityEdgeDto> similarities = similarityService
+                                            .calculateSimilarities(subredditsForSimilarity);
+                                    similarityService.saveSimilaritiesToDatabase(similarities);
+
+                                    log.info("Saved {} similarity relationships for subreddit: {}",
+                                            similarities.size(), name);
+                                }
+                            }
+                        } catch (Exception e) {
+                            log.warn("Failed to calculate similarities for subreddit: {}", name, e);
+                        }
+
+                        // Get the subreddit from database after collection
+                        subreddit = subredditRepository.findByName(name).orElse(createPlaceholderSubreddit(name));
+                    } else {
+                        log.warn("Comprehensive collection failed for: {}", name);
+                        subreddit = createPlaceholderSubreddit(name);
+                    }
                 } else {
-                    log.warn("Real-time collection failed for: {}", name);
+                    log.warn("Subreddit info collection failed for: {}", name);
                     throw new ResourceNotFoundException("Subreddit", "name", name);
                 }
             } catch (Exception e) {
-                log.error("Error during real-time collection for: {}", name, e);
+                log.error("Error during comprehensive collection for: {}", name, e);
                 throw new ResourceNotFoundException("Subreddit", "name", name);
             }
         } else {
@@ -129,25 +175,24 @@ public class SubredditService {
         List<SubredditEntity> existingResults = subredditRepository.searchByNameOrDescription(query);
 
         if (existingResults.isEmpty()) {
-            log.info("No results found in database, triggering collection for: {}", query);
+            log.info("No results found in database, triggering basic collection for: {}", query);
 
-            // Try to collect data for the search term
+            // Try to collect basic data for the search term
             try {
                 CollectionRequestDto request = new CollectionRequestDto();
-                request.setLimit(50);
+                request.setLimit(1);
                 request.setDataType("subreddits");
 
                 CollectionResponseDto response = collectionService.collectOnDemand(query, request);
 
                 if ("completed".equals(response.getStatus())) {
-                    // TODO: Process collected data and save to database
-                    log.info("Collection completed for search term: {}", query);
+                    log.info("Basic collection completed for search term: {}", query);
 
-                    // For now, return empty list
-                    return new ArrayList<>();
+                    // Re-search database after collection
+                    existingResults = subredditRepository.searchByNameOrDescription(query);
                 }
             } catch (Exception e) {
-                log.error("Error during search collection for: {}", query, e);
+                log.error("Error during basic search collection for: {}", query, e);
             }
         }
 
@@ -218,28 +263,29 @@ public class SubredditService {
         List<SubredditEntity> existingResults = subredditRepository.searchByNameOrDescription(query);
         log.info("Found {} existing results in database for query: {}", existingResults.size(), query);
 
-        // 2. If no results, trigger real-time collection
+        // 2. If no results, trigger basic subreddit collection only (fast search)
         if (existingResults.isEmpty()) {
-            log.info("No results found in database, triggering real-time collection for: {}", query);
+            log.info("No results found in database, triggering basic subreddit collection for: {}", query);
 
             try {
+                // Only collect basic subreddit info for fast search results
                 CollectionRequestDto request = new CollectionRequestDto();
-                request.setLimit(50);
+                request.setLimit(1);
                 request.setDataType("subreddits");
 
                 CollectionResponseDto response = collectionService.collectOnDemand(query, request);
 
                 if ("completed".equals(response.getStatus())) {
-                    log.info("Real-time collection completed for: {}", query);
+                    log.info("Basic subreddit collection completed for: {}", query);
 
-                    // Re-search database after collection
+                    // Re-search database after basic collection
                     existingResults = subredditRepository.searchByNameOrDescription(query);
-                    log.info("Found {} results after collection for query: {}", existingResults.size(), query);
+                    log.info("Found {} results after basic collection for query: {}", existingResults.size(), query);
                 } else {
-                    log.warn("Real-time collection failed for: {}", query);
+                    log.warn("Basic subreddit collection failed for: {}", query);
                 }
             } catch (Exception e) {
-                log.error("Error during search collection for: {}", query, e);
+                log.error("Error during basic search collection for: {}", query, e);
             }
         }
 

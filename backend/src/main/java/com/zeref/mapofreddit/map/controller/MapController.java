@@ -54,7 +54,7 @@ public class MapController implements MapApiDocs {
     public ResponseEntity<ApiResponseDto<Object>> getSubredditMapData(
             @PathVariable String name,
             @RequestParam(defaultValue = "20") Integer limit,
-            @RequestParam(defaultValue = "0.01") Float minSimilarity) {
+            @RequestParam(defaultValue = "0.001") Float minSimilarity) {
         log.info("Getting map data for subreddit: {} with limit: {} and min similarity: {}",
                 name, limit, minSimilarity);
         MapDataDto mapData = mapDataService.generateSubredditMapData(name, limit, minSimilarity);

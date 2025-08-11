@@ -163,6 +163,12 @@ public class CollectionService {
             // Process and store the collected data
             processAndStoreCollectedData(subreddit, response);
 
+            // Invalidate map cache to ensure new data appears in network
+            if ("completed".equals(response.getStatus()) && "comments".equals(request.getDataType())) {
+                invalidateMapCache();
+                log.info("Invalidated map cache after comprehensive collection for: {}", subreddit);
+            }
+
             return response;
         }
 
@@ -174,6 +180,12 @@ public class CollectionService {
 
             // Process and store the collected data
             processAndStoreCollectedData(subreddit, response);
+
+            // Invalidate map cache to ensure new data appears in network
+            if ("completed".equals(response.getStatus()) && "comments".equals(request.getDataType())) {
+                invalidateMapCache();
+                log.info("Invalidated map cache after comprehensive collection for: {}", subreddit);
+            }
 
             return response;
         }
